@@ -61,7 +61,7 @@
 ### 2.5 Arbeitsbereichszeile
 - Tabs der Arbeitsbereiche in der Reihenfolge der Verwaltung (Abschnitt 4.3), aktiver mit 2-px-Unterstreichung in `accent`. Überzählige unter „Mehr ▾“. Rechts das Menü „Arbeitsbereich ▾“ mit `window.workspace.save_as`, `.reset`, `.manage`.
 - `Strg+Alt+1`–`7` wählen die Standard-Arbeitsbereiche (`window.workspace`).
-- Ohne Dokument ist nur Start wählbar; die anderen Tabs sind ausgegraut mit Tooltip „Kein Auftrag geöffnet“.
+- Ohne Dokument sind nur Start und Automatisierung wählbar (die Hotfolder brauchen keinen Auftrag); die anderen Tabs sind ausgegraut mit Tooltip „Kein Auftrag geöffnet“.
 - Dokumentzeile und Arbeitsbereichszeile sind zwei getrennt benannte Tab-Gruppen (`ui-documents`, `ui-workspaces`); ein ungespeichertes Dokument meldet „ungespeichert“ im Namen.
 
 ## 3. Docks und Panels

@@ -451,6 +451,7 @@ const AUTOMATION: &[MenuNode] = &[
     Entry("automation.hotfolders"),
     Entry("automation.service_start"),
     Entry("automation.service_stop"),
+    Entry("automation.run_in_app"),
     Entry("automation.queue"),
     Separator,
     Entry("automation.copy_cli"),

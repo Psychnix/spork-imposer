@@ -324,28 +324,7 @@ pub fn run_until(
     // The address comes first: a second service must not touch the state or the inputs.
     let reserved = ipc::reserve(&options.address, access)
         .map_err(|e| RunError::Io(format!("{}: {e}", options.address)))?;
-    let mut runtime = RuntimeOptions::new(options.cli.clone(), Arc::new(SystemClock::new()));
-    runtime.extra_args = job_args(options);
-    let service = Service::start(ServiceOptions {
-        config_path: options.config.clone(),
-        default_state_dir: default_state,
-        runtime,
-        validate,
-    })
-    .map_err(|findings| {
-        if findings.iter().any(is_io) {
-            RunError::Io(
-                findings
-                    .iter()
-                    .map(finding_line)
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
-        } else {
-            RunError::Config(findings)
-        }
-    })?;
-    let service = Arc::new(service);
+    let service = Arc::new(launch(options, default_state, validate)?);
     let client: Arc<dyn AutomationClient> = Arc::clone(&service) as Arc<dyn AutomationClient>;
     let server = match reserved.serve(client, VERSION) {
         Ok(server) => server,
@@ -369,6 +348,59 @@ pub fn run_until(
     service.halt();
     tracing::info!("hotfolder service stopped");
     Ok(())
+}
+
+/// Starts the runtime of `options.config` in this process, without an IPC server and without
+/// a service log: the app runs the hotfolders itself and talks to the returned [`Service`]
+/// through [`AutomationClient`] (spec 9.2 "In der App"). `options.address` and
+/// `options.log_to_stderr` are not used. The runtime ends when the service is halted or
+/// dropped.
+///
+/// # Errors
+/// The configuration has errors, or another process owns its state folder.
+pub fn start_in_process(options: &RunOptions) -> Result<Service, RunError> {
+    let options = &RunOptions {
+        library_dirs: absolute_dirs(&options.library_dirs),
+        ..options.clone()
+    };
+    let default_state = default_state_dir(options.service)
+        .ok_or_else(|| RunError::Io("the state folder of the user is unknown".to_owned()))?;
+    let validate = validator(
+        options.service,
+        options.library_dirs.clone(),
+        options.no_user_library,
+    );
+    precheck(&options.config, &validate)?;
+    launch(options, default_state, validate)
+}
+
+/// Starts the runtime; findings about files or the owner are IO errors.
+fn launch(
+    options: &RunOptions,
+    default_state: PathBuf,
+    validate: Validator,
+) -> Result<Service, RunError> {
+    let mut runtime = RuntimeOptions::new(options.cli.clone(), Arc::new(SystemClock::new()));
+    runtime.extra_args = job_args(options);
+    Service::start(ServiceOptions {
+        config_path: options.config.clone(),
+        default_state_dir: default_state,
+        runtime,
+        validate,
+    })
+    .map_err(|findings| {
+        if findings.iter().any(is_io) {
+            RunError::Io(
+                findings
+                    .iter()
+                    .map(finding_line)
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        } else {
+            RunError::Config(findings)
+        }
+    })
 }
 
 /// Writes the states of the jobs into the service log: hotfolder, job, state and error code,
@@ -453,6 +485,24 @@ impl Found {
 /// # Errors
 /// No service answers, or it speaks another protocol.
 pub fn status(address: Option<Address>) -> Result<Found, RunError> {
+    let client = connect(address, VERSION)?;
+    let address = client.address().clone();
+    let status = client
+        .status()
+        .map_err(|e| RunError::Io(format!("{address}: {e}")))?;
+    Ok(Found {
+        server_version: client.welcome().server_version.clone(),
+        address,
+        status,
+    })
+}
+
+/// Connects to the service at `address`, or without one to the system service and then to the
+/// service of the user; `client_version` goes into `hello`.
+///
+/// # Errors
+/// No service answers, or the one that answers speaks another protocol or refuses.
+pub fn connect(address: Option<Address>, client_version: &str) -> Result<IpcClient, RunError> {
     let addresses: Vec<Address> = match address {
         Some(address) => vec![address],
         None => std::iter::once(Address::service())
@@ -461,17 +511,8 @@ pub fn status(address: Option<Address>) -> Result<Found, RunError> {
     };
     let mut tried = Vec::new();
     for address in addresses {
-        match IpcClient::connect(&address, VERSION) {
-            Ok(client) => {
-                let status = client
-                    .status()
-                    .map_err(|e| RunError::Io(format!("{address}: {e}")))?;
-                return Ok(Found {
-                    server_version: client.welcome().server_version.clone(),
-                    address,
-                    status,
-                });
-            }
+        match IpcClient::connect(&address, client_version) {
+            Ok(client) => return Ok(client),
             Err(error @ (ConnectError::Protocol(_) | ConnectError::Refused(_))) => {
                 return Err(RunError::Io(format!("{address}: {error}")));
             }

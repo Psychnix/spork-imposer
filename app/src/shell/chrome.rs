@@ -60,6 +60,8 @@ use crate::workspaces::{self, Entry, Note, Workspaces};
 pub enum Out {
     /// Run a command.
     Run(Invocation),
+    /// Put a text into the clipboard and say so (a command for an administrator).
+    CopyText(String),
     /// Send a request to the session.
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
@@ -405,8 +407,8 @@ pub struct Env<'a> {
     pub custom_title: bool,
     /// The system draws the menu bar (macOS): the title row is left out.
     pub native_menu: bool,
-    /// The hot folder service: `None` when none is set up.
-    pub hotfolder: Option<bool>,
+    /// The link to the hot folders (`hotfolder.md` 9.3, 11.1).
+    pub link: &'a crate::automation::Link,
     /// Where the page images come from (the thumbnails of the panels need it).
     pub render: &'a Render,
     /// The thumbnails of the panels.
@@ -677,8 +679,6 @@ pub struct Shell {
     pub connection: Connection,
     /// What the canvas reports for the status bar.
     pub canvas: CanvasStatus,
-    /// The hot folder service: `None` when none is set up (the field is hidden).
-    pub hotfolder: Option<bool>,
     texts: Texts,
     other: Texts,
     keymap: Keymap,
@@ -698,6 +698,10 @@ pub struct Shell {
     tab_order: Vec<DocId>,
     workspaces: Workspaces,
     workspace_of: BTreeMap<DocId, String>,
+    /// The workspace without a job: the start or the hot folders (`shell.md` 2.5).
+    bare_workspace: String,
+    /// The hot folders: the link and the control of the service.
+    automation: automation::State,
     focus_mode: bool,
     /// The popover that asks for the name of a new workspace, while it is open.
     save_as: Option<save_as::State>,
@@ -809,7 +813,8 @@ impl Shell {
             connection,
             confirmations,
             canvas: CanvasStatus::default(),
-            hotfolder: None,
+            automation: automation::State::default(),
+            bare_workspace: workspaces::START.to_owned(),
             texts,
             other,
             keymap: Keymap::preset(Preset::Standard, os),
@@ -948,7 +953,16 @@ impl Shell {
         self.active
             .and_then(|doc| self.workspace_of.get(&doc))
             .filter(|id| self.workspaces.contains(id))
-            .map_or(workspaces::START, String::as_str)
+            .map_or_else(
+                || {
+                    if self.active.is_none() && self.workspaces.contains(&self.bare_workspace) {
+                        self.bare_workspace.as_str()
+                    } else {
+                        workspaces::START
+                    }
+                },
+                String::as_str,
+            )
     }
 
     /// The panels that are open in the workspace shown (in the dock and in windows of their own).
@@ -1081,6 +1095,7 @@ impl Shell {
         self.follow_exports(&ctx);
         self.follow_notices();
         self.follow_workspace_notes();
+        self.follow_automation(&ctx, now);
         self.toasts.tick(toasts::elapsed(&ctx));
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
@@ -1151,7 +1166,7 @@ impl Shell {
                 os: self.os,
                 custom_title: self.custom_title,
                 native_menu: self.native.on,
-                hotfolder: self.hotfolder,
+                link: &self.automation.link,
                 render: &self.render,
                 thumbs: &self.thumbs,
                 flags: self.view_states.flags(doc),
@@ -1264,7 +1279,7 @@ impl Shell {
                         .values()
                         .any(|c| c.access.surface_focused(ctx)),
                 clipboard: false,
-                service: self.hotfolder.is_some(),
+                service: self.automation.link.live().is_some(),
                 sep_worker: false,
             },
         )
@@ -1767,6 +1782,11 @@ impl Shell {
             Out::KeepAnswer(question, answer) => self.confirmations.remember(question, answer),
             Out::ForgetAnswers => self.confirmations.clear(),
             Out::Run(call) => self.run_with(ctx, &call, facts),
+            Out::CopyText(text) => {
+                ctx.copy_text(text);
+                let copied = self.texts.get("ui-hotfolder-copied");
+                self.toasts.push(Kind::Success, copied, None);
+            }
             Out::Recovery(op) => self.recovery_op(op),
             Out::Hint(doc, op) => self.hint(ctx, doc, op),
             Out::Page(op) => self.page_op(&op),
@@ -2262,9 +2282,14 @@ impl Shell {
                     && self.workspaces.contains(&id)
                 {
                     self.workspace_of.insert(doc, id);
+                } else if self.active.is_none() && workspaces::without_doc(&id) {
+                    self.bare_workspace = id;
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::Automation(panel) => self.show_automation(ctx, panel),
+            Effect::ServiceControl(op) => self.control_service(ctx, op),
+            Effect::RunInApp => self.run_in_app(ctx),
             Effect::Check(doc) => {
                 crate::panels::issues::announce(ctx, doc);
                 self.show_panel(ctx, PanelId::Issues);
@@ -2875,6 +2900,7 @@ fn draw(
 }
 
 mod assets;
+mod automation;
 mod backup;
 mod caches;
 mod command_ops;
@@ -2901,6 +2927,8 @@ pub use onboarding::Onboarding;
 pub use other_windows::Plan;
 #[cfg(test)]
 mod access_tests;
+#[cfg(test)]
+mod automation_tests;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]

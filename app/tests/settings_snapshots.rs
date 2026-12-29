@@ -121,7 +121,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     os: Os::Linux,
                     custom_title: false,
                     native_menu: false,
-                    hotfolder: None,
+                    link: &spork_app::automation::Link::default(),
                     render: &render,
                     thumbs: &thumbs,
                     flags: spork_app::canvas::flags::Flags::none(),

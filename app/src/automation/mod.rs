@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The hot folder service in the app (spec `hotfolder.md` 9.2, 9.3, 11.1): the link to a
+//! service or to the runtime the app runs itself, and the control of the installed service.
+
+pub mod control;
+pub mod link;
+#[cfg(test)]
+pub(crate) mod testing;
+
+pub use link::{Badge, Link, Mode};

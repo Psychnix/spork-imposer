@@ -86,6 +86,12 @@ pub enum Effect {
     Workspace(String),
     /// Show a panel: open it, or when it is open already, give it the focus.
     Panel(PanelId),
+    /// Switch to the automation workspace, also without a job, and show a panel of it.
+    Automation(PanelId),
+    /// Start or stop the installed hot folder service (`hotfolder.md` 9.3).
+    ServiceControl(crate::automation::control::Op),
+    /// Run the hot folders in the app (`hotfolder.md` 9.2).
+    RunInApp,
     /// Show the Verlauf panel and put the keyboard on the first value of the last step.
     LastStepValues,
     /// Hide or show the docks (`shell.md` 4.4).
@@ -696,6 +702,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "automation.copy_cli",
     "automation.export_job_schema",
     "automation.hotfolders",
+    "automation.queue",
+    "automation.service_start",
+    "automation.service_stop",
+    "automation.run_in_app",
     "panel.gang.add_item",
     "panel.gang.add_product",
     "panel.cut_plan.show_in_canvas",
@@ -947,8 +957,8 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
                 .iter()
                 .find(|w| w.id == id)
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
-            // Without a job only the start workspace can be chosen (`shell.md` 2.5).
-            if ctx.doc.is_none() && workspace.id != workspaces::START {
+            // Without a job only the start and the hot folders can be chosen (`shell.md` 2.5).
+            if ctx.doc.is_none() && !workspaces::without_doc(&workspace.id) {
                 return Err(Refusal::Unavailable("cmd-why-doc"));
             }
             effect(Effect::Workspace(workspace.id.clone()))
@@ -1190,7 +1200,15 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         }),
         "sheet.signature_plan" => effect(Effect::Panel(PanelId::SignaturePlan)),
         "sheet.creep" => effect(Effect::Panel(PanelId::Creep)),
-        "automation.hotfolders" => effect(Effect::Panel(PanelId::Hotfolders)),
+        "automation.hotfolders" => effect(Effect::Automation(PanelId::Hotfolders)),
+        "automation.queue" => effect(Effect::Automation(PanelId::Queue)),
+        "automation.service_start" => effect(Effect::ServiceControl(
+            crate::automation::control::Op::Start,
+        )),
+        "automation.service_stop" => {
+            effect(Effect::ServiceControl(crate::automation::control::Op::Stop))
+        }
+        "automation.run_in_app" => effect(Effect::RunInApp),
         // The panel "Layout-Vorschläge" starts the task `suggest` when it is opened.
         "job.suggest" => {
             doc()?;
@@ -1621,6 +1639,7 @@ mod tests {
             selection: Selection::with(&[(Kind::Slot, 1)]),
             sep_worker: true,
             data: true,
+            service: true,
             ..Facts::default()
         }
     }
@@ -2790,8 +2809,15 @@ mod tests {
             (
                 "automation.hotfolders",
                 None,
-                Effect::Panel(PanelId::Hotfolders),
+                Effect::Automation(PanelId::Hotfolders),
             ),
+            ("automation.queue", None, Effect::Automation(PanelId::Queue)),
+            (
+                "automation.service_start",
+                None,
+                Effect::ServiceControl(crate::automation::control::Op::Start),
+            ),
+            ("automation.run_in_app", None, Effect::RunInApp),
             ("job.suggest", None, Effect::Panel(PanelId::Suggestions)),
             ("job.add_part.cover", None, Effect::AddPart(PartKind::Cover)),
             ("job.add_part.body", None, Effect::AddPart(PartKind::Body)),

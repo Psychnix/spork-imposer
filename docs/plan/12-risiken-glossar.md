@@ -209,6 +209,7 @@
 | Auftragsprotokoll | Job log | Textdatei je Hotfolder-Auftrag mit Eingängen, Vorlage, Parametern, Aufruf, Meldungen, Ausgaben, Aktionen und Dauer; das Fehlerprotokoll ist eine Kopie davon |
 | Dienstprotokoll | Service log | `service.log` des Hotfolder-Dienstes: Start, Ende, Verbindungen, Zustände der Aufträge; ohne Parameterwerte und Dateiinhalte |
 | Steueradresse | Control address | Unix-Socket bzw. Named Pipe, über die App, CLI und Infobereich den Hotfolder-Dienst steuern; nur für das Dienstkonto, Administratoren und die Bedienergruppe |
+| Im Programm ausführen | Run in the app | Die App führt die Hotfolder selbst aus, ohne installierten Dienst; sie enden mit der App |
 | Bedienergruppe | Operators group | Lokale Windows-Gruppe „Spork Imposer Operators“, deren Mitglieder die Steueradresse des Hotfolder-Dienstes benutzen dürfen; unter Linux und macOS die Gruppe `spork-imposer` |
 | Dienst-SID | Service SID | Eigene Sicherheitskennung eines Windows-Dienstes (`NT SERVICE\<Name>`); Rechte am Datenordner hängen an ihr und bleiben beim Wechsel des Anmeldekontos gültig |
 | Verkettung | Chaining | Ein Hotfolder legt seine Ausgabe in den Eingangsordner eines anderen; Kreise sind verboten |
