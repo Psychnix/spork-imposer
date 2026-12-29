@@ -114,6 +114,17 @@ impl Shell {
                         self.toasts.push(Kind::Warning, text, None);
                     }
                 }
+                Event::Acted(act, result) => {
+                    let (kind, text) = match result {
+                        Ok(_) => (Kind::Success, self.texts.get(act.done_key())),
+                        Err(error) => (
+                            Kind::Error,
+                            self.texts
+                                .fmt("ui-hotfolder-act-failed", &[("error", &error)]),
+                        ),
+                    };
+                    self.toasts.push(kind, text, None);
+                }
                 Event::InAppFailed(error) => {
                     let text = self
                         .texts

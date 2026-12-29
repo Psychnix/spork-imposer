@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -112,6 +112,7 @@ impl AutomationClient for Fake {
         Ok(ConfigText {
             toml: "schema_version = 1\n".to_owned(),
             hash: "abc".to_owned(),
+            base_dir: Some(PathBuf::from("/srv/hot")),
         })
     }
 
@@ -246,7 +247,9 @@ fn every_call_goes_through_the_connection() {
     assert_eq!(refused.message, "it has ended");
     assert_eq!(client.retry("a", "j1").expect("retry"), "new-job");
     client.retry_actions("a", "j1").expect("retry actions");
-    assert_eq!(client.get_config().expect("config").hash, "abc");
+    let config = client.get_config().expect("config");
+    assert_eq!(config.hash, "abc");
+    assert_eq!(config.base_dir, Some(PathBuf::from("/srv/hot")));
     let findings = client.validate_config("x = 1").expect("validate");
     assert_eq!(findings[0].code, codes::CONFIG_SYNTAX);
     assert_eq!(

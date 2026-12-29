@@ -4,6 +4,7 @@
 //! service or to the runtime the app runs itself, and the control of the installed service.
 
 pub mod control;
+pub mod desk;
 pub mod link;
 #[cfg(test)]
 pub(crate) mod testing;

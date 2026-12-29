@@ -10,6 +10,7 @@
 //! Connecting, starting the runtime in the app and following the notifications happen on
 //! threads of their own; the frame only takes their messages.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,10 +19,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use egui::Context;
+use jiff::Timestamp;
 use spork_automation::config::CONFIG_SCHEMA_VERSION;
-use spork_automation::control::{AutomationClient, Notification, Status};
+use spork_automation::control::{
+    AutomationClient, ControlError, JobDetail, JobSummary, Notification, Status,
+};
 use spork_automation::ipc::Address;
 use spork_automation::runtime::FolderState;
+
+use super::desk::{self, Act, Ask, Desk, Filter, FolderStats, Folders};
 
 /// How long the app waits before it tries again (spec 9.3).
 pub const RETRY: Duration = Duration::from_secs(10);
@@ -164,6 +170,43 @@ pub enum Event {
     Lost(Mode),
     /// The runtime in the app did not start.
     InAppFailed(String),
+    /// An action of the panels was carried out: the id of a new job for `retry`, or why it
+    /// failed.
+    Acted(Act, Result<Option<String>, String>),
+}
+
+/// The kinds of questions of the panels, each at most once on its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// The configuration.
+    Config,
+    /// The queue.
+    Queue,
+    /// A page of the log.
+    Log,
+    /// The details of a job.
+    Job,
+    /// The statistics.
+    Stats,
+}
+
+/// An answer to a question of the panels.
+enum Answer {
+    Config(Result<Folders, ControlError>),
+    Queue(Result<(Vec<JobSummary>, bool), ControlError>),
+    Log {
+        ticket: u64,
+        filter: Filter,
+        since: Option<String>,
+        append: bool,
+        result: Result<(Vec<JobSummary>, bool), ControlError>,
+    },
+    Job {
+        ticket: u64,
+        result: Result<JobDetail, ControlError>,
+    },
+    Stats(Result<(Vec<FolderStats>, String, bool), ControlError>),
+    Acted(Act, Result<Option<String>, ControlError>),
 }
 
 /// Messages of the threads.
@@ -177,6 +220,8 @@ enum Message {
     Note(u64, Notification),
     /// The notifications of the connection `generation` ended.
     Gone(u64),
+    /// The answer to a question of the panels on the connection `generation`.
+    Answer(u64, Answer),
 }
 
 /// Why the runtime cannot be started in the app now.
@@ -203,6 +248,23 @@ pub struct Link {
     generation: u64,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
+    /// What the panels show.
+    desk: Desk,
+    /// The questions on their way.
+    pending: BTreeSet<Kind>,
+    /// The questions to ask again once their answer is there (something changed meanwhile).
+    again: BTreeSet<Kind>,
+    /// Why the last question of a kind failed; it is not asked by itself again.
+    failures: BTreeMap<Kind, String>,
+    /// The number of the latest page of the log asked for: older answers are dropped.
+    log_ticket: u64,
+    /// The job notifications that came while the queue or the log was read: they are taken
+    /// again into the list that answers, which may have been read before them.
+    held: Vec<(String, spork_automation::journal::Entry)>,
+    /// The number of the latest details asked for.
+    job_ticket: u64,
+    /// The job whose details were asked for last: a notification about it reads them again.
+    wanted_job: Option<(String, String)>,
 }
 
 impl std::fmt::Debug for Link {
@@ -239,6 +301,14 @@ impl Link {
             generation: 0,
             sender,
             receiver,
+            desk: Desk::default(),
+            pending: BTreeSet::new(),
+            again: BTreeSet::new(),
+            failures: BTreeMap::new(),
+            log_ticket: 0,
+            job_ticket: 0,
+            held: Vec::new(),
+            wanted_job: None,
         }
     }
 
@@ -299,6 +369,7 @@ impl Link {
                         self.error = None;
                         self.wanted = true;
                         self.retry_at = None;
+                        self.forget();
                     }
                     Err(error) => {
                         if in_app {
@@ -311,10 +382,21 @@ impl Link {
                 }
             }
             Message::Note(generation, note) => {
-                if let Some(live) = self.live.as_mut().filter(|l| l.generation == generation)
-                    && let Notification::StatusChanged { status } = note
+                if self
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.generation == generation)
                 {
-                    live.status = status;
+                    self.note(ctx, note);
+                }
+            }
+            Message::Answer(generation, answer) => {
+                if self
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.generation == generation)
+                {
+                    self.answer(ctx, answer, events);
                 }
             }
             Message::Gone(generation) => {
@@ -325,6 +407,7 @@ impl Link {
                     && let Some(live) = self.live.take()
                 {
                     events.push(Event::Lost(live.mode));
+                    self.forget();
                     self.retry_at = Some(now + RETRY);
                 }
             }
@@ -392,11 +475,358 @@ impl Link {
         Ok(())
     }
 
+    /// Drops what the panels showed of a connection.
+    fn forget(&mut self) {
+        self.desk = Desk::default();
+        self.pending.clear();
+        self.again.clear();
+        self.failures.clear();
+        self.held.clear();
+        self.wanted_job = None;
+    }
+
+    /// Takes a notification of the connection in use.
+    fn note(&mut self, ctx: &Context, note: Notification) {
+        match note {
+            Notification::StatusChanged { status } => {
+                let Some(live) = self.live.as_mut() else {
+                    return;
+                };
+                let changed = live.status.config_hash != status.config_hash;
+                live.status = status;
+                if changed {
+                    // A saved configuration restarts the service: hot folders may be gone and
+                    // their jobs with them, without a notification for each.
+                    self.refresh(ctx);
+                }
+            }
+            Notification::JobChanged { hotfolder, entry } => {
+                if self.pending.contains(&Kind::Queue) || self.pending.contains(&Kind::Log) {
+                    self.held.push((hotfolder.clone(), (*entry).clone()));
+                }
+                self.desk.take(&hotfolder, &entry);
+                if self
+                    .wanted_job
+                    .as_ref()
+                    .is_some_and(|(h, j)| *h == hotfolder && *j == entry.job)
+                {
+                    self.ask(
+                        ctx,
+                        Ask::Job {
+                            hotfolder,
+                            job: entry.job,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Takes an answer to a question of the panels.
+    fn answer(&mut self, ctx: &Context, answer: Answer, events: &mut Vec<Event>) {
+        let kind = match &answer {
+            Answer::Config(_) => Some(Kind::Config),
+            Answer::Queue(_) => Some(Kind::Queue),
+            Answer::Stats(_) => Some(Kind::Stats),
+            Answer::Log { .. } | Answer::Job { .. } | Answer::Acted(..) => None,
+        };
+        if let Some(kind) = kind {
+            self.pending.remove(&kind);
+        }
+        match answer {
+            Answer::Config(result) => match result {
+                Ok(folders) => {
+                    self.failures.remove(&Kind::Config);
+                    self.desk.folders = Some(folders);
+                }
+                Err(e) => {
+                    self.failures.insert(Kind::Config, e.to_string());
+                }
+            },
+            Answer::Queue(result) => match result {
+                Ok((jobs, more)) => {
+                    self.failures.remove(&Kind::Queue);
+                    self.desk.queue = Some(jobs);
+                    self.desk.queue_more = more;
+                    for (hotfolder, entry) in &self.held {
+                        self.desk.take_queue(hotfolder, entry);
+                    }
+                }
+                Err(e) => {
+                    self.failures.insert(Kind::Queue, e.to_string());
+                }
+            },
+            Answer::Log {
+                ticket,
+                filter,
+                since,
+                append,
+                result,
+            } => {
+                if ticket != self.log_ticket {
+                    return;
+                }
+                self.pending.remove(&Kind::Log);
+                self.desk.log_busy = false;
+                match result {
+                    Ok((jobs, more)) => {
+                        self.failures.remove(&Kind::Log);
+                        let log = &mut self.desk.log;
+                        if append {
+                            log.jobs.extend(jobs);
+                        } else {
+                            let text = std::mem::take(&mut log.filter.text);
+                            log.filter = Filter { text, ..filter };
+                            log.asked = None;
+                            log.since = since;
+                            log.jobs = jobs;
+                        }
+                        log.more = more;
+                        log.loaded = true;
+                        for (hotfolder, entry) in &self.held {
+                            self.desk.take_log(hotfolder, entry);
+                        }
+                    }
+                    Err(e) => {
+                        self.failures.insert(Kind::Log, e.to_string());
+                    }
+                }
+            }
+            Answer::Job { ticket, result } => {
+                if ticket != self.job_ticket {
+                    return;
+                }
+                self.pending.remove(&Kind::Job);
+                match result {
+                    Ok(detail) => {
+                        self.failures.remove(&Kind::Job);
+                        self.desk.detail = Some(detail);
+                    }
+                    Err(e) => {
+                        self.desk.detail = None;
+                        self.failures.insert(Kind::Job, e.to_string());
+                    }
+                }
+            }
+            Answer::Stats(result) => {
+                self.desk.stats_busy = false;
+                match result {
+                    Ok((stats, at, partial)) => {
+                        self.failures.remove(&Kind::Stats);
+                        self.desk.stats = Some((stats, at));
+                        self.desk.stats_partial = partial;
+                    }
+                    Err(e) => {
+                        self.failures.insert(Kind::Stats, e.to_string());
+                    }
+                }
+            }
+            Answer::Acted(act, result) => {
+                events.push(Event::Acted(act, result.map_err(|e| e.to_string())));
+            }
+        }
+        if !self.pending.contains(&Kind::Queue) && !self.pending.contains(&Kind::Log) {
+            self.held.clear();
+        }
+        if let Some(kind) = kind
+            && self.again.remove(&kind)
+        {
+            match kind {
+                Kind::Config => self.ask(ctx, Ask::Config),
+                Kind::Queue => self.ask(ctx, Ask::Queue),
+                Kind::Stats => self.ask(ctx, Ask::Stats),
+                Kind::Log | Kind::Job => {}
+            }
+        }
+    }
+
+    /// Asks the client for what a panel shows, on a thread of its own. Without a connection
+    /// nothing happens. A question of a kind that is on its way is asked again once its answer
+    /// is there; a newer page of the log or newer details replace the older ones.
+    pub fn ask(&mut self, ctx: &Context, ask: Ask) {
+        let Some(live) = self.live.as_ref() else {
+            return;
+        };
+        let client = Arc::clone(&live.client);
+        let generation = live.generation;
+        let names: Vec<String> = live
+            .status
+            .hotfolders
+            .iter()
+            .map(|h| h.name.clone())
+            .collect();
+        let kind = match &ask {
+            Ask::Config => Some(Kind::Config),
+            Ask::Queue => Some(Kind::Queue),
+            Ask::Stats => Some(Kind::Stats),
+            Ask::Log(_) | Ask::More | Ask::Job { .. } | Ask::Act(_) => None,
+        };
+        if let Some(kind) = kind {
+            if self.pending.contains(&kind) {
+                self.again.insert(kind);
+                return;
+            }
+            self.pending.insert(kind);
+        }
+        let now = Timestamp::now();
+        let work: Box<dyn FnOnce() -> Answer + Send> = match ask {
+            Ask::Config => Box::new(move || {
+                Answer::Config(client.get_config().and_then(|text| {
+                    let findings = client.validate_config(&text.toml)?;
+                    Ok(Folders::read(&text, findings))
+                }))
+            }),
+            Ask::Queue => Box::new(move || Answer::Queue(desk::read_queue(&*client, &names))),
+            Ask::Log(filter) => {
+                self.desk.log.asked = Some(filter.clone());
+                self.log_ticket += 1;
+                self.pending.insert(Kind::Log);
+                self.desk.log_busy = true;
+                let ticket = self.log_ticket;
+                let query = filter.query(now);
+                Box::new(move || Answer::Log {
+                    ticket,
+                    since: query.since.clone(),
+                    append: false,
+                    result: desk::next_page(&*client, &query, &[], &names),
+                    filter,
+                })
+            }
+            Ask::More => {
+                if self.pending.contains(&Kind::Log) || !self.desk.log.more {
+                    return;
+                }
+                self.log_ticket += 1;
+                self.pending.insert(Kind::Log);
+                self.desk.log_busy = true;
+                let ticket = self.log_ticket;
+                let log = &self.desk.log;
+                let mut query = log.filter.query(now);
+                query.since.clone_from(&log.since);
+                let shown = log.jobs.clone();
+                let filter = log.filter.clone();
+                let since = log.since.clone();
+                Box::new(move || Answer::Log {
+                    ticket,
+                    filter,
+                    since,
+                    append: true,
+                    result: desk::next_page(&*client, &query, &shown, &names),
+                })
+            }
+            Ask::Job { hotfolder, job } => {
+                self.wanted_job = Some((hotfolder.clone(), job.clone()));
+                self.job_ticket += 1;
+                self.pending.insert(Kind::Job);
+                let ticket = self.job_ticket;
+                Box::new(move || Answer::Job {
+                    ticket,
+                    result: client.get_job(&hotfolder, &job),
+                })
+            }
+            Ask::Stats => {
+                self.desk.stats_busy = true;
+                Box::new(move || {
+                    Answer::Stats(
+                        desk::read_month(&*client, &names, now).map(|(jobs, partial)| {
+                            (desk::stats(&jobs, &names, now), desk::stamp(now), partial)
+                        }),
+                    )
+                })
+            }
+            Ask::Act(act) => Box::new(move || {
+                let result = act.run(&*client);
+                Answer::Acted(act, result)
+            }),
+        };
+        let sender = self.sender.clone();
+        let ctx = ctx.clone();
+        let spawned = thread::Builder::new()
+            .name("spork-hotfolder-ask".to_owned())
+            .spawn(move || {
+                let _ = sender.send(Message::Answer(generation, work()));
+                ctx.request_repaint();
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("no thread for a hot folder question: {e}");
+            if let Some(kind) = kind {
+                self.pending.remove(&kind);
+            }
+        }
+    }
+
+    /// Sets the text the log looks for in the names of the inputs; it asks nothing.
+    pub fn find_in_log(&mut self, text: &str) {
+        text.clone_into(&mut self.desk.log.filter.text);
+    }
+
+    /// Forgets the failures, so that the panels ask again (`F5`).
+    pub fn reload(&mut self, ctx: &Context) {
+        self.failures.clear();
+        self.refresh(ctx);
+    }
+
+    /// Reads again what the panels show.
+    fn refresh(&mut self, ctx: &Context) {
+        if self.desk.folders.is_some() {
+            self.ask(ctx, Ask::Config);
+        }
+        if self.desk.queue.is_some() {
+            self.ask(ctx, Ask::Queue);
+        }
+        if self.desk.log.loaded {
+            let filter = self.desk.log.wanted();
+            self.ask(ctx, Ask::Log(filter));
+        }
+        if self.desk.stats.is_some() {
+            self.ask(ctx, Ask::Stats);
+        }
+        if let Some((hotfolder, job)) = self.wanted_job.clone() {
+            self.ask(ctx, Ask::Job { hotfolder, job });
+        }
+    }
+
+    /// What the panels show.
+    #[must_use]
+    pub fn desk(&self) -> &Desk {
+        &self.desk
+    }
+
+    /// A question of this kind is on its way.
+    #[must_use]
+    pub fn asking(&self, kind: Kind) -> bool {
+        self.pending.contains(&kind)
+    }
+
+    /// Why the last question of this kind failed.
+    #[must_use]
+    pub fn failure(&self, kind: Kind) -> Option<&str> {
+        self.failures.get(&kind).map(String::as_str)
+    }
+
+    /// Whether a panel should ask for this kind now: connected, never read, not on its way and
+    /// not failed.
+    #[must_use]
+    pub fn needs(&self, kind: Kind) -> bool {
+        if self.live.is_none() || self.pending.contains(&kind) || self.failures.contains_key(&kind)
+        {
+            return false;
+        }
+        match kind {
+            Kind::Config => self.desk.folders.is_none(),
+            Kind::Queue => self.desk.queue.is_none(),
+            Kind::Log => !self.desk.log.loaded,
+            Kind::Stats => self.desk.stats.is_none(),
+            Kind::Job => false,
+        }
+    }
+
     /// Ends the runtime in the app; `false` when the hot folders do not run in the app.
     pub fn halt_in_app(&mut self, now: Instant) -> bool {
         if self.live.as_ref().is_none_or(|l| l.mode != Mode::InApp) {
             return false;
         }
+        self.forget();
         if let Some(halt) = self.live.take().and_then(|mut l| l.halt.take()) {
             // Halting waits for the running jobs to be cancelled.
             let spawned = thread::Builder::new()

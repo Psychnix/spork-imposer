@@ -2,6 +2,7 @@
 
 //! A client and connectors for the tests of the link and of the shell.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -10,8 +11,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use spork_automation::Finding;
 use spork_automation::control::{
     AutomationClient, ConfigText, ControlError, ErrorCode, FileTest, HotfolderInfo, JobDetail,
-    JobList, JobQuery, Notification, Saved, Status,
+    JobList, JobQuery, JobSummary, Notification, Saved, Status,
 };
+use spork_automation::journal::{Entry, InputRecord, JobState};
 use spork_automation::runtime::FolderState;
 
 use super::link::{Connect, Connected, Halt, Mode};
@@ -123,6 +125,22 @@ impl Scripted {
 
     #[must_use]
     pub fn connect(&self, mode: Mode, answer: bool) -> Connect {
+        self.connect_to(mode, answer, Arc::new(Fake), &["a"])
+    }
+
+    /// Like [`Scripted::connect`], with `client` and the hot folders `names` in the status.
+    #[must_use]
+    pub fn connect_to(
+        &self,
+        mode: Mode,
+        answer: bool,
+        client: Arc<dyn AutomationClient>,
+        names: &[&str],
+    ) -> Connect {
+        let folders: Vec<HotfolderInfo> = names
+            .iter()
+            .map(|n| folder(n, true, FolderState::Watching))
+            .collect();
         let calls = Arc::clone(&self.calls);
         let notes = Arc::clone(&self.notes);
         let halted = Arc::clone(&self.halted);
@@ -138,10 +156,10 @@ impl Scripted {
             *notes.lock().unwrap() = Some(sender);
             let halted = Arc::clone(&halted);
             Ok(Connected {
-                client: Arc::new(Fake),
+                client: Arc::clone(&client),
                 mode,
                 version: "1.2.3".to_owned(),
-                status: status(&[folder("a", true, FolderState::Watching)]),
+                status: status(&folders),
                 notifications,
                 halt: (mode == Mode::InApp)
                     .then(|| Box::new(move || halted.store(true, Ordering::SeqCst)) as Halt),
@@ -181,5 +199,189 @@ impl Scripted {
     #[must_use]
     pub fn was_halted(&self) -> bool {
         self.halted.load(Ordering::SeqCst)
+    }
+}
+
+/// A journal line of a job in a test: `at` as the journals write it, inputs by name.
+pub fn line(seq: u64, at: &str, job: &str, state: JobState, inputs: &[&str]) -> Entry {
+    Entry {
+        seq,
+        at: at.to_owned(),
+        job: job.to_owned(),
+        state,
+        attempt: u32::from(state != JobState::Waiting),
+        inputs: inputs
+            .iter()
+            .map(|name| InputRecord {
+                name: (*name).to_owned(),
+                size: 10,
+                mtime_ns: 0,
+                sha256: String::new(),
+            })
+            .collect(),
+        now: 0,
+        params: BTreeMap::new(),
+        template: "template.flat-nup".to_owned(),
+        outputs: Vec::new(),
+        exit_code: None,
+        error: None,
+        issues: None,
+        duration_ms: None,
+        actions: Vec::new(),
+        actions_planned: None,
+        action_files: Vec::new(),
+        action_base: None,
+        action_names: Vec::new(),
+        actions_wait: false,
+        params_cut: Vec::new(),
+        retry_of: None,
+        error_files: Vec::new(),
+        retried: None,
+    }
+}
+
+/// A row of `list_jobs`.
+pub fn row(hotfolder: &str, entry: Entry) -> JobSummary {
+    JobSummary {
+        hotfolder: hotfolder.to_owned(),
+        entry,
+    }
+}
+
+/// A service in memory: `list_jobs` answers from its rows as the runtime does (the newest
+/// first, filters, `before_seq`, `limit`), the actions are written down in `calls`.
+#[derive(Default)]
+pub struct Board {
+    /// The last line of every job.
+    pub rows: Mutex<Vec<JobSummary>>,
+    /// The configuration text; `get_config` fails while it is empty.
+    pub toml: Mutex<String>,
+    /// The findings `validate_config` gives.
+    pub findings: Mutex<Vec<Finding>>,
+    /// The hot folders of `status`.
+    pub folders: Mutex<Vec<HotfolderInfo>>,
+    /// The calls, such as `pause a` or `list_jobs`.
+    pub calls: Mutex<Vec<String>>,
+    /// The error every action gives, if set.
+    pub refuse: Mutex<Option<ControlError>>,
+    /// While set, `list_jobs` and `get_job` wait (see [`Board::hold`]).
+    pub held: (Mutex<bool>, Condvar),
+}
+
+impl Board {
+    fn note(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    fn act(&self, call: String) -> Result<(), ControlError> {
+        self.note(call);
+        self.refuse.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    /// The calls so far.
+    #[must_use]
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    /// Makes `list_jobs` and `get_job` wait until [`Board::release`]: its answer is read before what comes
+    /// meanwhile.
+    pub fn hold(&self) {
+        *self.held.0.lock().unwrap() = true;
+    }
+
+    /// Lets `list_jobs` and `get_job` answer.
+    pub fn release(&self) {
+        *self.held.0.lock().unwrap() = false;
+        self.held.1.notify_all();
+    }
+}
+
+impl AutomationClient for Board {
+    fn status(&self) -> Result<Status, ControlError> {
+        Ok(status(&self.folders.lock().unwrap()))
+    }
+    fn list_jobs(&self, query: &JobQuery) -> Result<JobList, ControlError> {
+        self.note(format!(
+            "list_jobs {} {:?} {}",
+            query.hotfolder.as_deref().unwrap_or("*"),
+            query.before_seq,
+            query.limit
+        ));
+        let snapshot: Vec<JobSummary> = self.rows.lock().unwrap().clone();
+        let (lock, wake) = &self.held;
+        drop(wake.wait_while(lock.lock().unwrap(), |held| *held).unwrap());
+        let mut rows: Vec<JobSummary> = snapshot
+            .iter()
+            .filter(|r| query.hotfolder.as_ref().is_none_or(|h| *h == r.hotfolder))
+            .filter(|r| query.states.is_empty() || query.states.contains(&r.entry.state))
+            .filter(|r| query.since.as_ref().is_none_or(|s| r.entry.at >= *s))
+            .filter(|r| query.before_seq.is_none_or(|b| r.entry.seq < b))
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            b.entry
+                .at
+                .cmp(&a.entry.at)
+                .then_with(|| b.entry.seq.cmp(&a.entry.seq))
+        });
+        let more = rows.len() > query.limit;
+        rows.truncate(query.limit);
+        Ok(JobList { jobs: rows, more })
+    }
+    fn get_job(&self, hotfolder: &str, job: &str) -> Result<JobDetail, ControlError> {
+        self.note(format!("get_job {hotfolder} {job}"));
+        let (lock, wake) = &self.held;
+        drop(wake.wait_while(lock.lock().unwrap(), |held| *held).unwrap());
+        let rows = self.rows.lock().unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.hotfolder == hotfolder && r.entry.job == job)
+            .ok_or_else(|| ControlError::new(ErrorCode::NoSuchJob, job))?;
+        Ok(JobDetail {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+            entries: vec![row.entry.clone()],
+            log: Some(format!("log of {job}")),
+        })
+    }
+    fn pause(&self, name: &str) -> Result<(), ControlError> {
+        self.act(format!("pause {name}"))
+    }
+    fn resume(&self, name: &str) -> Result<(), ControlError> {
+        self.act(format!("resume {name}"))
+    }
+    fn cancel(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.act(format!("cancel {hotfolder} {job}"))
+    }
+    fn retry(&self, hotfolder: &str, job: &str) -> Result<String, ControlError> {
+        self.act(format!("retry {hotfolder} {job}"))
+            .map(|()| "new-job".to_owned())
+    }
+    fn retry_actions(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.act(format!("retry_actions {hotfolder} {job}"))
+    }
+    fn get_config(&self) -> Result<ConfigText, ControlError> {
+        self.note("get_config".to_owned());
+        if self.toml.lock().unwrap().is_empty() {
+            return Err(refused());
+        }
+        Ok(ConfigText {
+            toml: self.toml.lock().unwrap().clone(),
+            hash: "hash".to_owned(),
+            base_dir: None,
+        })
+    }
+    fn validate_config(&self, _: &str) -> Result<Vec<Finding>, ControlError> {
+        Ok(self.findings.lock().unwrap().clone())
+    }
+    fn save_config(&self, _: &str, _: &str) -> Result<Saved, ControlError> {
+        Err(refused())
+    }
+    fn test_file(&self, _: &str, _: &Path) -> Result<FileTest, ControlError> {
+        Err(refused())
+    }
+    fn subscribe(&self) -> Receiver<Notification> {
+        mpsc::channel().1
     }
 }
