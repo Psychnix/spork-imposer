@@ -1260,6 +1260,12 @@ impl Runtime {
         if self.action_runs.contains_key(id) || entry.actions_wait {
             return Err(not_allowed("its error actions have not ended".to_owned()));
         }
+        // A line still to be written would follow the hand-over and hide it after a restart.
+        if self.unwritten.contains_key(id) {
+            return Err(not_allowed(
+                "its journal line is not written yet".to_owned(),
+            ));
+        }
         let at = format_utc(self.options.clock.now_unix());
         let folder = self.folder_mut(hotfolder)?;
         let _placing = exec::placing();
