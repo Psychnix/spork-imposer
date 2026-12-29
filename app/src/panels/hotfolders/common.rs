@@ -26,6 +26,18 @@ pub fn job_state_key(state: JobState) -> &'static str {
     }
 }
 
+/// The icon, colour and text key of a row of the log: a finished job whose post action failed
+/// stays done but is marked with a warning (`hotfolder.md` 7.3).
+#[must_use]
+pub fn job_row_mark(entry: &Entry, t: &Tokens) -> (Icon, Color32, &'static str) {
+    if entry.state == JobState::Done && entry.actions.iter().any(|a| !a.ok) {
+        (Icon::Warning, t.warning, "ui-hotfolder-job-action-failed")
+    } else {
+        let (icon, colour) = job_state_mark(entry.state, t);
+        (icon, colour, job_state_key(entry.state))
+    }
+}
+
 /// The icon and colour of the state of a job: a state is never shown by colour alone.
 #[must_use]
 pub fn job_state_mark(state: JobState, t: &Tokens) -> (Icon, Color32) {

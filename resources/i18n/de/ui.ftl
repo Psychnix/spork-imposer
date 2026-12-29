@@ -134,6 +134,7 @@ ui-hotfolder-job-waiting = wartet
 ui-hotfolder-job-running = läuft
 ui-hotfolder-job-done = fertig
 ui-hotfolder-job-error = Fehler
+ui-hotfolder-job-action-failed = Nachaktion gescheitert
 ui-hotfolder-paused = Hotfolder angehalten
 ui-hotfolder-resumed = Hotfolder fortgesetzt
 ui-hotfolder-cancelled = Auftrag abgebrochen

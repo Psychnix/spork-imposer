@@ -336,4 +336,26 @@ error_dir = "/hot/flyer/error"
         settle(&mut h, |s| s.automation().desk().stats.is_some());
         h.get_by_label("Most frequent errors");
     }
+
+    #[test]
+    fn a_done_job_whose_post_action_failed_is_marked_in_the_log() {
+        let (board, _script, mut h) = opened();
+        let mut moved = line(
+            3,
+            "2026-12-29T11:00:00Z",
+            "j3",
+            JobState::Done,
+            &["moved.pdf"],
+        );
+        moved.actions = vec![spork_automation::journal::ActionResult {
+            index: 0,
+            ok: false,
+            message: "move: target missing".to_owned(),
+        }];
+        board.rows.lock().unwrap().push(row("flyer", moved));
+        h.get_by_label("Log").click();
+        settle(&mut h, |s| s.automation().desk().log.loaded);
+        h.get_by_label("moved.pdf");
+        h.get_by_label("post action failed");
+    }
 }

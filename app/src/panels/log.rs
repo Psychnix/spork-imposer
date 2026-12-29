@@ -127,14 +127,8 @@ fn jobs(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     let entry = &row.entry;
                     ui.label(&row.hotfolder);
                     ui.label(common::inputs(texts, entry));
-                    let (icon, colour) = common::job_state_mark(entry.state, t);
-                    common::marked(
-                        ui,
-                        icon,
-                        colour,
-                        &texts.get(common::job_state_key(entry.state)),
-                        t,
-                    );
+                    let (icon, colour, key) = common::job_row_mark(entry, t);
+                    common::marked(ui, icon, colour, &texts.get(key), t);
                     ui.label(entry.duration_ms.map(common::duration).unwrap_or_default());
                     issues(ui, env, entry);
                     ui.label(entry.outputs.len().to_string());
