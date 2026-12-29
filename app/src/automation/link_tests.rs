@@ -106,12 +106,14 @@ fn the_runtime_in_the_app_starts_only_without_a_service_and_halts() {
     );
     let ctx = Context::default();
     let now = Instant::now();
+    script.hold();
     link.frame(&ctx, now, false);
     assert_eq!(
         link.run_in_app(&ctx),
         Err(Refusal::Busy),
         "the look at the start runs"
     );
+    script.release();
     frames(&mut link, &ctx, now, false, |l| !l.trying());
 
     assert_eq!(link.run_in_app(&ctx), Ok(()));

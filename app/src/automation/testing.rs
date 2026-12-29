@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use spork_automation::Finding;
 use spork_automation::control::{
@@ -94,6 +94,8 @@ pub struct Scripted {
     notes: Arc<Mutex<Option<Sender<Notification>>>>,
     /// The runtime in the app was halted.
     pub halted: Arc<AtomicBool>,
+    /// While set, connection attempts wait (see [`Scripted::hold`]).
+    held: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl Scripted {
@@ -103,7 +105,20 @@ impl Scripted {
             calls: Arc::new(AtomicUsize::new(0)),
             notes: Arc::new(Mutex::new(None)),
             halted: Arc::new(AtomicBool::new(false)),
+            held: Arc::new((Mutex::new(false), Condvar::new())),
         }
+    }
+
+    /// Makes connection attempts wait until [`Scripted::release`], so that a test sees an
+    /// attempt in flight however fast the thread runs.
+    pub fn hold(&self) {
+        *self.held.0.lock().unwrap() = true;
+    }
+
+    /// Lets waiting and later connection attempts go on.
+    pub fn release(&self) {
+        *self.held.0.lock().unwrap() = false;
+        self.held.1.notify_all();
     }
 
     #[must_use]
@@ -111,8 +126,11 @@ impl Scripted {
         let calls = Arc::clone(&self.calls);
         let notes = Arc::clone(&self.notes);
         let halted = Arc::clone(&self.halted);
+        let held = Arc::clone(&self.held);
         Arc::new(move || {
             calls.fetch_add(1, Ordering::SeqCst);
+            let (lock, wake) = &*held;
+            drop(wake.wait_while(lock.lock().unwrap(), |held| *held).unwrap());
             if !answer {
                 return Err("no hotfolder service answers".to_owned());
             }
