@@ -1461,7 +1461,13 @@ impl Runtime {
         for name in &names {
             // Jobs the journal already holds go on during a pause; new inputs wait.
             self.release(name, at);
-            if self.folders.get(name).is_some_and(|f| f.paused) {
+            if let Some(folder) = self.folders.get_mut(name)
+                && folder.paused
+            {
+                // So do the moves that ended jobs could not finish yet.
+                if !folder.leftovers.is_empty() && folder.watcher.due_poll(at) {
+                    retry_leftovers(folder);
+                }
                 continue;
             }
             self.look(name, at);
@@ -2622,7 +2628,22 @@ impl Runtime {
                     };
                     // Inputs that `retry` put back wait for their new job, under its id.
                     let mut kept = BTreeSet::new();
-                    if let Some(new_id) = &entry.retried {
+                    if entry.retried.is_some()
+                        && entry
+                            .inputs
+                            .iter()
+                            .all(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
+                        && let Err(e) = finish_retry(&folder.input_dir, &folder.error_dir, entry)
+                    {
+                        // Back to the error folder as a whole: a later retry takes it again.
+                        folder.note("retry after a restart", &e);
+                    }
+                    if let Some(new_id) = &entry.retried
+                        && entry
+                            .inputs
+                            .iter()
+                            .all(|i| stability::probe(&folder.input_dir.join(&i.name)).is_some())
+                    {
                         for input in &entry.inputs {
                             let path = folder.input_dir.join(&input.name);
                             if newest.get(input.name.as_str()) == Some(&entry.job.as_str())
@@ -2958,6 +2979,46 @@ fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Completes a retry that a stop interrupted: the files of `entry` still in the error folder
+/// follow those already back in the input folder. When a move fails, the inputs go back to
+/// the error folder instead, so the job is never taken in part.
+fn finish_retry(input_dir: &Path, error_dir: &Path, entry: &Entry) -> io::Result<()> {
+    let place = |name: &str| {
+        entry
+            .error_files
+            .iter()
+            .find(|f| f.name == name)
+            .map_or_else(|| name.to_owned(), |f| f.to.clone())
+    };
+    let names: BTreeSet<&str> = entry.inputs.iter().map(|i| i.name.as_str()).collect();
+    let extras = entry
+        .error_files
+        .iter()
+        .filter(|f| !names.contains(f.name.as_str()))
+        .map(|f| (f.to.clone(), f.name.clone()));
+    let inputs = entry
+        .inputs
+        .iter()
+        .map(|i| (place(&i.name), i.name.clone()));
+    let moves: Vec<(PathBuf, PathBuf)> = extras
+        .chain(inputs)
+        .map(|(from, to)| (error_dir.join(from), input_dir.join(to)))
+        .filter(|(from, to)| exec::exists(from) && !exec::exists(to))
+        .collect();
+    let Err((e, _)) = move_all(&moves) else {
+        return Ok(());
+    };
+    let back: Vec<(PathBuf, PathBuf)> = entry
+        .inputs
+        .iter()
+        .map(|i| (input_dir.join(&i.name), error_dir.join(place(&i.name))))
+        .filter(|(from, to)| exec::exists(from) && !exec::exists(to))
+        .collect();
+    // Undone moves are back already; what cannot move stays for discovery to judge.
+    let _ = move_all(&back);
+    Err(e)
+}
+
 /// Moves each `(from, to)` in order. When one fails, the moves made so far are undone in
 /// reverse; the error comes back with the files that could not be moved back.
 fn move_all(moves: &[(PathBuf, PathBuf)]) -> Result<(), (io::Error, Vec<(PathBuf, io::Error)>)> {
@@ -3030,5 +3091,35 @@ mod tests {
         assert_eq!(fs::read_dir(&input).expect("input").count(), 0);
         move_all(&moves[..2]).expect("moves");
         assert!(input.join("b.pdf").exists());
+    }
+
+    /// A retry that a stop interrupted brings the rest of the job back after the restart.
+    #[test]
+    fn an_interrupted_retry_finishes_its_moves() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (errors, input) = (dir.path().join("e"), dir.path().join("in"));
+        fs::create_dir_all(&errors).expect("errors");
+        fs::create_dir_all(&input).expect("input");
+        fs::write(input.join("a.pdf"), b"a").expect("a");
+        fs::write(errors.join("b-2.pdf"), b"b").expect("b");
+        fs::write(errors.join("b.xml"), b"s").expect("sidecar");
+        let mut entry = line("j", "error", "2026-01-01T00:00:00Z");
+        for name in ["a.pdf", "b.pdf"] {
+            entry.inputs.push(InputRecord {
+                name: name.to_owned(),
+                size: 1,
+                mtime_ns: 0,
+                sha256: String::new(),
+            });
+        }
+        let moved = |name: &str, to: &str| MovedFile {
+            name: name.to_owned(),
+            to: to.to_owned(),
+        };
+        entry.error_files = vec![moved("b.pdf", "b-2.pdf"), moved("b.xml", "b.xml")];
+        finish_retry(&input, &errors, &entry).expect("finishes");
+        assert!(input.join("a.pdf").exists() && input.join("b.pdf").exists());
+        assert!(input.join("b.xml").exists());
+        assert_eq!(fs::read_dir(&errors).expect("errors").count(), 0);
     }
 }
