@@ -854,3 +854,48 @@ fn a_retry_keeps_a_newer_delivery_of_its_own_data_source() {
     );
     service.stop();
 }
+
+/// A restored job cancelled while its sidecar is not yet stable takes the sidecar along: a
+/// later file of the same name does not get its parameters.
+#[test]
+fn a_cancelled_restored_job_takes_its_sidecar() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = site.folder("a", NUP, "concurrency = 1");
+    let toml = site.toml("max_parallel = 1", &folders);
+    let service = site.start(&toml);
+    let input = site.dir("a", "in");
+    drop_file(&source, &input, "slow.pdf");
+    wait_for("the slow job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    write_in(
+        &input,
+        "x.spork.json",
+        br#"{"schema_version":1,"params":{}}"#,
+    );
+    write_in(&input, "x.pdf", b"not a PDF");
+    wait_for("x waiting", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.inputs[0].name == "x.pdf" && e.state == JobState::Waiting)
+    });
+    let x = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.inputs[0].name == "x.pdf")
+        .expect("x")
+        .job;
+    // A long stability interval after the reload: the restored job stays held.
+    let hash = service.get_config().expect("config").hash;
+    let slow = toml.replace("interval_seconds = 0.1", "interval_seconds = 60");
+    service.save_config(&slow, &hash).expect("save");
+    service.cancel("a", &x).expect("cancel");
+    let error = site.dir("a", "error");
+    wait_for("x in the error folder", || error.join("x.pdf").exists());
+    assert!(error.join("x.spork.json").exists());
+    assert!(!input.join("x.spork.json").exists());
+    service.stop();
+}

@@ -1230,13 +1230,17 @@ impl Runtime {
         {
             return Err(not_allowed("its results are being taken over"));
         }
-        let Some(job) = self.jobs.remove(id) else {
+        let Some(mut job) = self.jobs.remove(id) else {
             return Err(ControlError::new(ErrorCode::NoSuchJob, id.to_owned()));
         };
         self.scheduler.remove(hotfolder, id);
         self.later.retain(|(_, later, _)| later != id);
-        if let Some(folder) = self.folders.get_mut(hotfolder) {
-            folder.held.remove(id);
+        if let Some(folder) = self.folders.get_mut(hotfolder)
+            && folder.held.remove(id).is_some()
+        {
+            // A restored job not yet released has no sidecar or data source collected: they
+            // go with it, or a later file of the same name would take them.
+            job.extras = extras_of(&folder.config, &folder.input_dir, &job.paths).0;
         }
         self.fail(&job, codes::CANCELLED, BTreeMap::new(), None);
         self.publish();
