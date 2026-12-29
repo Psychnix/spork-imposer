@@ -98,6 +98,36 @@ ui-status-sources-ok = Quellen
 ui-status-sources-missing = { $count } fehlt
 ui-status-sources-changed = { $count } geändert
 ui-status-hotfolder = Hotfolder
+ui-hotfolder-state-watching = beobachtet
+ui-hotfolder-state-paused = angehalten
+ui-hotfolder-state-error = Fehler
+ui-hotfolder-state-offline = nicht verbunden
+ui-hotfolder-mode-service = Dienst des Systems
+ui-hotfolder-mode-user = Dienst des Benutzers
+ui-hotfolder-mode-in-app = Im Programm
+ui-hotfolder-offline = Kein Hotfolder-Dienst verbunden
+ui-hotfolder-connecting = Verbindung wird gesucht …
+ui-hotfolder-version = Version { $version }
+ui-hotfolder-owner = Besitzer: { $owner }
+ui-hotfolder-config = Konfiguration: { $path }
+ui-hotfolder-count = { $count ->
+    [one] 1 Hotfolder
+   *[other] { $count } Hotfolder
+}
+ui-hotfolder-copied = Befehl in die Zwischenablage kopiert
+ui-hotfolder-in-app-started = Die Hotfolder laufen jetzt im Programm. Sie enden mit dem Programm.
+ui-hotfolder-in-app-failed = Die Hotfolder konnten nicht im Programm starten: { $error }
+ui-hotfolder-lost = Die Verbindung zum Hotfolder-Dienst ist abgebrochen.
+ui-hotfolder-started = Hotfolder-Dienst gestartet
+ui-hotfolder-stopped = Hotfolder gestoppt
+ui-hotfolder-running-already = Die Hotfolder laufen bereits.
+ui-hotfolder-busy = Bitte warten, ein Vorgang läuft noch.
+ui-hotfolder-control-failed = Der Dienst ließ sich nicht steuern: { $error }
+ui-hotfolder-hint = Das darf nur ein Administrator. Befehl: { $command }
+ui-hotfolder-copy = Befehl kopieren
+ui-hotfolder-foreground = Der Dienst läuft in einem Terminal. Beende ihn dort mit Strg+C.
+ui-hotfolder-not-installed = Es ist kein Hotfolder-Dienst installiert.
+ui-hotfolder-unavailable = Die Hotfolder können in dieser Programmversion nicht laufen.
 ui-status-tasks = Hintergrundaufgaben
 ui-status-no-tasks = Keine Aufgaben
 ui-status-tasks-many = { $count } Aufgaben

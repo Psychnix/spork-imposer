@@ -186,6 +186,13 @@ launchd restarts the service if it ends with an error. For folders on SMB shares
 
 A LaunchDaemon (independent of a signed-in user) is possible with `spork-hotfolderd run --service`. It uses `/Library/Application Support/Spork Imposer/hotfolders.toml` and the socket `/var/run/spork-imposer/hotfolder.sock`. Because `/var/run` belongs to root and is emptied at every start, the daemon must run as root to create its socket folder. Only root and the group of the daemon may then connect.
 
+## From the app
+
+The status bar shows the field "Hot folder" with the state of the service once a service answered or the Automation workspace was opened: watching, paused, error or not connected. A click opens the Automation workspace, also without an open job. While no service answers, the app tries again every 10 seconds.
+
+- **Start service** and **Stop service** (menu Automation) start and stop the installed service: on Windows the system asks for administrator rights; on Linux the app runs `systemctl --user start|stop spork-hotfolderd` for the user service; on macOS it loads and starts the LaunchAgent with `launchctl`. For the system service on Linux and for a LaunchDaemon the app shows the command for an administrator, with a button to copy it.
+- **Run in the app** runs the hot folders of `hotfolders.toml` in your user configuration folder inside the app, without a service (an empty configuration is created when there is none). They stop when the app closes or with **Stop service**. This needs that no service runs the same configuration.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |

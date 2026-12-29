@@ -28,6 +28,9 @@ spork-geom.workspace = true
 spork-expr.workspace = true
 spork-library.workspace = true
 spork-i18n.workspace = true
+# The hot folders (spec `hotfolder.md` 9.2, 9.3): the link to the service and the runtime in the app.
+spork-automation = { path = "../crates/spork-automation" }
+spork-hotfolderd = { path = "../crates/spork-hotfolderd" }
 uuid.workspace = true
 serde.workspace = true
 serde_json.workspace = true

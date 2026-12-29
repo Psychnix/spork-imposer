@@ -98,6 +98,36 @@ ui-status-sources-ok = Sources
 ui-status-sources-missing = { $count } missing
 ui-status-sources-changed = { $count } changed
 ui-status-hotfolder = Hot folder
+ui-hotfolder-state-watching = watching
+ui-hotfolder-state-paused = paused
+ui-hotfolder-state-error = error
+ui-hotfolder-state-offline = not connected
+ui-hotfolder-mode-service = System service
+ui-hotfolder-mode-user = User service
+ui-hotfolder-mode-in-app = In the app
+ui-hotfolder-offline = No hot folder service connected
+ui-hotfolder-connecting = Looking for the service …
+ui-hotfolder-version = Version { $version }
+ui-hotfolder-owner = Owner: { $owner }
+ui-hotfolder-config = Configuration: { $path }
+ui-hotfolder-count = { $count ->
+    [one] 1 hot folder
+   *[other] { $count } hot folders
+}
+ui-hotfolder-copied = Command copied to the clipboard
+ui-hotfolder-in-app-started = The hot folders now run in the app. They stop when the app closes.
+ui-hotfolder-in-app-failed = The hot folders could not start in the app: { $error }
+ui-hotfolder-lost = The connection to the hot folder service was lost.
+ui-hotfolder-started = Hot folder service started
+ui-hotfolder-stopped = Hot folders stopped
+ui-hotfolder-running-already = The hot folders are already running.
+ui-hotfolder-busy = Please wait, another step is still running.
+ui-hotfolder-control-failed = The service could not be controlled: { $error }
+ui-hotfolder-hint = Only an administrator can do this. Command: { $command }
+ui-hotfolder-copy = Copy command
+ui-hotfolder-foreground = The service runs in a terminal. Stop it there with Ctrl+C.
+ui-hotfolder-not-installed = No hot folder service is installed.
+ui-hotfolder-unavailable = The hot folders cannot run in this build.
 ui-status-tasks = Background tasks
 ui-status-no-tasks = No tasks
 ui-status-tasks-many = { $count } tasks

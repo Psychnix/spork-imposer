@@ -55,6 +55,16 @@ pub const STANDARD: [Standard; 7] = [
 /// The workspace without a document: the only one that can be chosen then.
 pub const START: &str = "start";
 
+/// The workspace of the hot folders (spec `hotfolder.md` 12).
+pub const AUTOMATION: &str = "automation";
+
+/// The workspace `id` can be chosen without a job: the start and the hot folders, which need
+/// none (`shell.md` 2.5).
+#[must_use]
+pub fn without_doc(id: &str) -> bool {
+    id == START || id == AUTOMATION
+}
+
 /// The workspace a document opens in when it has none of its own yet.
 pub const DEFAULT: &str = "impose";
 

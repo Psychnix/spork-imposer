@@ -13,6 +13,7 @@ pub mod fold_editor;
 pub mod frame;
 pub mod gang;
 pub mod history;
+pub mod hotfolders;
 pub mod inspector;
 pub mod issues;
 pub mod library;

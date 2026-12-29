@@ -204,9 +204,10 @@ Ansichtsbefehle ändern nie den Auftrag. Was nur das Fenster betrifft, hält die
 ## 11. Automatisierung (`automation.*`)
 | ID | Eintrag | Verfügbar | Ausführung |
 |---|---|---|---|
-| `automation.hotfolders` | Hotfolder verwalten | `always` | Arbeitsbereich Automatisierung, Hotfolder-Liste |
-| `automation.service_start` / `automation.service_stop` | Dienst starten/stoppen | `always` / `service` | Dienststeuerung des Systems (`../hotfolder.md`) |
-| `automation.queue` | Warteschlange & Protokoll | `service` | Arbeitsbereich Automatisierung, Warteschlange |
+| `automation.hotfolders` | Hotfolder verwalten | `always` | Arbeitsbereich Automatisierung (auch ohne Auftrag), Hotfolder-Liste |
+| `automation.service_start` / `automation.service_stop` | Dienst starten/stoppen | `always` / `service` | Dienststeuerung des Systems (`../hotfolder.md` 9.3); Stoppen beendet auch die Laufzeit im Programm |
+| `automation.run_in_app` | Im Programm ausführen | `always` | Laufzeit im Programm starten, wenn keine Hotfolder laufen (`../hotfolder.md` 9.2) |
+| `automation.queue` | Warteschlange & Protokoll | `service` | Arbeitsbereich Automatisierung (auch ohne Auftrag), Warteschlange |
 | `automation.copy_cli` | CLI-Befehl für diesen Auftrag kopieren | `saved` | Text `spork impose "<auftrag>" -o "<ordner>"` (Pfade mit Anführungszeichen nach System) in die Zwischenablage; Toast |
 | `automation.export_job_schema` | Job-JSON-Schema exportieren | `always` | Systemdialog → schreibt das eingebaute Schema (`spork_model::schema::job()`), dasselbe wie `spork schema job` |
 Die Anfragen an den Dienst stehen in `../hotfolder.md`.

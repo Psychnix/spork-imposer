@@ -584,7 +584,10 @@ pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.menu_button(env.texts.get("ui-workspace-menu"), |ui| {
             for item in lists.items("window.workspace") {
-                let enabled = env.active.is_some() || item.args["id"] == workspaces::START;
+                let enabled = env.active.is_some()
+                    || item.args["id"]
+                        .as_str()
+                        .is_some_and(workspaces::without_doc);
                 let button = egui::Button::new(&item.label).selected(item.checked);
                 if ui.add_enabled(enabled, button).clicked() {
                     out.push(Out::Run(Invocation::with(
@@ -648,7 +651,7 @@ pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
 fn workspace_tab(ui: &mut Ui, env: &Env<'_>, w: &Entry, out: &mut Vec<Out>) {
     let title = w.title.clone();
-    let enabled = env.active.is_some() || w.id == workspaces::START;
+    let enabled = env.active.is_some() || workspaces::without_doc(&w.id);
     let selected = env.workspace == w.id;
     let font = if selected {
         semibold_font(size::MD)

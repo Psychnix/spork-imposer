@@ -258,7 +258,7 @@ pub(super) fn workspace_toggled(h: &Harness<'static, Shell>, label: &str) -> Opt
 }
 
 #[test]
-fn without_a_document_only_the_start_workspace_can_be_chosen() {
+fn without_a_document_only_the_start_and_the_hot_folders_can_be_chosen() {
     let h = harness(nothing(Lang::En), wide());
     let list = workspace_list(&h);
     let tabs = list.query_all_by_role(Role::Tab).collect::<Vec<_>>();
@@ -266,7 +266,11 @@ fn without_a_document_only_the_start_workspace_can_be_chosen() {
     for tab in &tabs {
         let node = tab.accesskit_node();
         let label = node.label().unwrap_or_default();
-        assert_eq!(node.is_disabled(), label != "Start", "{label}");
+        assert_eq!(
+            node.is_disabled(),
+            label != "Start" && label != "Automation",
+            "{label}"
+        );
     }
     assert_eq!(workspace_toggled(&h, "Start"), Some(Toggled::True));
     assert_eq!(h.state().active(), None);

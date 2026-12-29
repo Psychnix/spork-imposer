@@ -532,7 +532,11 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
                 .with_data_dir(data_dir)
                 .with_forced_language(forced_language)
-                .with_resources(resources::Resources::discover());
+                .with_resources(resources::Resources::discover())
+                .with_automation(crate::automation::Link::new(
+                    Some(crate::automation::link::services(env!("CARGO_PKG_VERSION"))),
+                    Some(crate::automation::link::in_app()),
+                ));
             shell.open_files(files);
             if let Some(messages) = messages {
                 shell = shell.with_instance(messages);

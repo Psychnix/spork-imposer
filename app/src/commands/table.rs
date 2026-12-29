@@ -1023,6 +1023,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[Condition::Service],
     ),
     cmd("automation.queue", Automation, &[], &[Condition::Service]),
+    cmd(
+        "automation.run_in_app",
+        Automation,
+        &[],
+        &[Condition::Always],
+    ),
     cmd("automation.copy_cli", Automation, &[], &[Condition::Saved]),
     cmd(
         "automation.export_job_schema",

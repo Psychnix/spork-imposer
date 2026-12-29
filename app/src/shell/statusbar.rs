@@ -10,6 +10,7 @@ use spork_model::job::SourceStatus;
 use spork_session::{Slice, SliceData, Units};
 
 use super::chrome::{Env, Out};
+use crate::automation::Badge;
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{chrome, radius, size, space};
@@ -286,15 +287,28 @@ fn fields(env: &Env<'_>) -> Vec<Field> {
             });
         }
     }
-    if let Some(running) = env.hotfolder {
-        let colour = if running { t.success } else { t.text_secondary };
-        let label = texts.get("ui-status-hotfolder");
+    if let Some(badge) = env.link.badge() {
+        // Symbol and text, never the colour alone (`hotfolder.md` 11.1).
+        let (icon, colour) = match badge {
+            Badge::Watching => (Icon::Dot, t.success),
+            Badge::Paused => (Icon::Dot, t.warning),
+            Badge::Error => (Icon::Error, t.danger),
+            Badge::Offline => (Icon::Dot, t.text_secondary),
+        };
+        let name = texts.get("ui-status-hotfolder");
+        let state = texts.get(badge.key());
         out.push(Field {
             id: "hotfolder",
-            full: vec![Part::Icon(Icon::Dot, colour), Part::Text(label.clone())],
-            short: vec![Part::Icon(Icon::Dot, colour)],
-            name: label,
-            click: None,
+            full: vec![
+                Part::Icon(icon, colour),
+                Part::Text(format!("{name}: {state}")),
+            ],
+            short: vec![Part::Icon(icon, colour)],
+            name: format!("{name}: {state}"),
+            click: Some(Invocation::with(
+                "window.workspace",
+                json!({ "id": crate::workspaces::AUTOMATION }),
+            )),
         });
     }
     out.push(tasks_field(env));
