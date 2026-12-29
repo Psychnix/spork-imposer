@@ -649,3 +649,56 @@ fn retried_batches_keep_their_boundaries() {
     }
     service.stop();
 }
+
+/// A retried job that waits when the runtime restarts (here by `save_config`) keeps its
+/// `retry_of` in every later journal line.
+#[test]
+fn a_restart_keeps_the_retry_of_a_waiting_job() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = site.folder("a", NUP, "concurrency = 1");
+    let toml = site.toml("max_parallel = 1", &folders);
+    let service = site.start(&toml);
+    let input = site.dir("a", "in");
+    write_in(&input, "x.pdf", b"not a PDF");
+    let failed = site.wait_state("a", JobState::Error, 1)[0].job.clone();
+    drop_file(&source, &input, "slow.pdf");
+    wait_for("the slow job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    let again = service.retry("a", &failed).expect("retry");
+    wait_for("the retried job waiting", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.job == again && e.state == JobState::Waiting)
+    });
+    let hash = service.get_config().expect("config").hash;
+    service
+        .save_config(&format!("{toml}# saved again\n"), &hash)
+        .expect("save");
+    let slow = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.inputs[0].name == "slow.pdf")
+        .expect("slow job")
+        .job;
+    let _ = service.cancel("a", &slow);
+    wait_for("the retried job to end", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.job == again && e.state == JobState::Error)
+    });
+    let lines: Vec<Entry> = Journal::load(&site.state(), "a")
+        .expect("journal")
+        .0
+        .into_iter()
+        .filter(|e| e.job == again)
+        .collect();
+    assert!(lines.len() >= 3, "{lines:?}");
+    for line in &lines {
+        assert_eq!(line.retry_of.as_deref(), Some(failed.as_str()), "{line:?}");
+    }
+    service.stop();
+}

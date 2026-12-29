@@ -584,6 +584,16 @@ fn details(
     })
 }
 
+/// Makes the folders and files of the service settings absolute: the command line runs in
+/// the staging folder of its job.
+pub fn absolute_paths(service: &mut ServiceConfig) {
+    service.state_dir = absolute(&service.state_dir);
+    service.library_dirs = service.library_dirs.iter().map(|d| absolute(d)).collect();
+    if !service.password_file.as_os_str().is_empty() {
+        service.password_file = absolute(&service.password_file);
+    }
+}
+
 /// The request a job of these inputs would make, as the runtime builds it: sidecar, data
 /// source, parameters, `output_pattern` and `output_subdir` (`test_file`).
 ///
@@ -1000,11 +1010,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
     }
     let state_dir = absolute(&service.state_dir);
     let lock_file = OwnerLock::acquire(&state_dir, PROGRAM, options.clock.as_ref())?;
-    service.state_dir = state_dir.clone();
-    service.library_dirs = service.library_dirs.iter().map(|d| absolute(d)).collect();
-    if !service.password_file.as_os_str().is_empty() {
-        service.password_file = absolute(&service.password_file);
-    }
+    absolute_paths(&mut service);
     let cores = thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut scheduler = Scheduler::new(service.effective_max_parallel(cores) as usize);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -1364,9 +1370,8 @@ impl Runtime {
     fn publish(&mut self) {
         let since = self.options.clock.now_unix() - DAY;
         for folder in self.folders.values_mut() {
-            while folder.recent.front().is_some_and(|(at, _)| *at < since) {
-                folder.recent.pop_front();
-            }
+            // Recovered times are in the order the jobs were made, not finished.
+            folder.recent.retain(|(at, _)| *at >= since);
         }
         let mut snapshot = Snapshot::default();
         for (name, folder) in &self.folders {
@@ -2611,6 +2616,7 @@ impl Runtime {
             return;
         };
         job.id.clone_from(&entry.job);
+        job.retry_of.clone_from(&entry.retry_of);
         job.now = entry.now;
         job.attempt = entry.attempt;
         if entry.state == JobState::Running

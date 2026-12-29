@@ -874,12 +874,14 @@ fn planned_outputs(
     spec: &JobSpec,
 ) -> (Option<Vec<String>>, Option<serde_json::Value>) {
     let staging = state_dir.join("test").join(new_job_id());
+    let staging = std::path::absolute(&staging).unwrap_or(staging);
     let out = exec::out_dir(&staging);
     if fs::create_dir_all(&out).is_err() {
         return (None, None);
     }
     let mut service = config.service.clone();
     service.state_dir = state_dir.to_path_buf();
+    runtime::absolute_paths(&mut service);
     let mut extra = runtime.extra_args.clone();
     extra.push("--dry-run".to_owned());
     let command = exec::command(&service, &runtime.cli, &extra, spec, &staging);
