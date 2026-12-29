@@ -180,13 +180,24 @@ fn every_call_goes_through_the_socket_of_a_running_service() {
         ErrorCode::NoSuchJob
     );
 
-    let notified: Vec<Notification> = events.try_iter().collect();
-    assert!(
-        notified.iter().any(|n| matches!(n,
-            Notification::JobChanged { entry, .. } if entry.job == good.job
-                && entry.state == JobState::Done)),
-        "job_changed for the good job: {notified:?}"
-    );
+    // The notification travels through the socket on its own: it can come after the
+    // journal that the jobs were read from, so wait for it.
+    let mut notified: Vec<Notification> = Vec::new();
+    let until = Instant::now() + DEADLINE;
+    while !notified.iter().any(|n| {
+        matches!(n,
+        Notification::JobChanged { entry, .. } if entry.job == good.job
+            && entry.state == JobState::Done)
+    }) {
+        let left = until.saturating_duration_since(Instant::now());
+        assert!(
+            !left.is_zero(),
+            "job_changed for the good job: {notified:?}"
+        );
+        if let Ok(note) = events.recv_timeout(left.min(Duration::from_millis(200))) {
+            notified.push(note);
+        }
+    }
 
     // Retry puts the broken input back as a new job that names the old one.
     let again = client.retry("a", &broken.job).expect("retry");
