@@ -1269,8 +1269,16 @@ impl Runtime {
             .iter()
             .filter_map(|i| scan::data_source_name(&i.name, &folder.config))
             .collect();
-        for (_, name) in inputs.iter().chain(&extras) {
-            if !shared.contains(name) && exec::exists(&folder.input_dir.join(name)) {
+        // An input name is never shared, even where `data.pattern` names the input itself: a
+        // newer delivery there would be replaced.
+        let taken = |name: &String| exec::exists(&folder.input_dir.join(name));
+        for (_, name) in &inputs {
+            if taken(name) {
+                return Err(not_allowed(format!("{name} is in the input folder")));
+            }
+        }
+        for (_, name) in &extras {
+            if !shared.contains(name) && taken(name) {
                 return Err(not_allowed(format!("{name} is in the input folder")));
             }
         }
@@ -1306,27 +1314,37 @@ impl Runtime {
     ) -> Result<(), ControlError> {
         // Sidecars and the data source first: the inputs must not be found without them. A
         // data source already in the input folder stays.
-        for (from, name) in extras {
-            let to = folder.input_dir.join(name);
-            if !exec::exists(&to) {
-                exec::move_file(from, &to)
-                    .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
-            }
-        }
+        let mut moves: Vec<(PathBuf, PathBuf)> = extras
+            .iter()
+            .map(|(from, name)| (from.clone(), folder.input_dir.join(name)))
+            .filter(|(_, to)| !exec::exists(to))
+            .collect();
+        let mut claimed = Vec::new();
         for (from, name) in inputs {
             let Some(record) = entry.inputs.iter().find(|i| &i.name == name) else {
                 continue;
             };
+            claimed.push(name.clone());
+            moves.push((from.clone(), folder.input_dir.join(name)));
             let claim = Claim {
                 id: new_id.to_owned(),
                 retry_of: id.to_owned(),
                 record: record.clone(),
             };
             folder.claims.insert(name.clone(), claim);
-            if let Err(e) = exec::move_file(from, &folder.input_dir.join(name)) {
+        }
+        let moved = move_all(&moves);
+        if let Err((e, stuck)) = moved {
+            // All or nothing: the files moved so far go back, so a later retry finds the whole
+            // job in the error folder and discovery does not take a part of it.
+            for name in &claimed {
                 folder.claims.remove(name);
-                return Err(ControlError::new(ErrorCode::Io, e.to_string()));
             }
+            for (path, why) in stuck {
+                let what = format!("retry: {} could not go back", path.display());
+                folder.note(&what, &why);
+            }
+            return Err(ControlError::new(ErrorCode::Io, e.to_string()));
         }
         Ok(())
     }
@@ -2940,6 +2958,22 @@ fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Moves each `(from, to)` in order. When one fails, the moves made so far are undone in
+/// reverse; the error comes back with the files that could not be moved back.
+fn move_all(moves: &[(PathBuf, PathBuf)]) -> Result<(), (io::Error, Vec<(PathBuf, io::Error)>)> {
+    for (done, (from, to)) in moves.iter().enumerate() {
+        if let Err(e) = exec::move_file(from, to) {
+            let stuck = moves[..done]
+                .iter()
+                .rev()
+                .filter_map(|(from, to)| exec::move_file(to, from).err().map(|e| (to.clone(), e)))
+                .collect();
+            return Err((e, stuck));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2974,5 +3008,27 @@ mod tests {
                 (at("2026-01-02T00:05:00Z"), true)
             ]
         );
+    }
+
+    /// A move that fails puts the earlier ones back.
+    #[test]
+    fn a_failed_move_undoes_the_earlier_ones() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (errors, input) = (dir.path().join("e"), dir.path().join("in"));
+        fs::create_dir_all(&errors).expect("errors");
+        fs::create_dir_all(&input).expect("input");
+        fs::write(errors.join("a.pdf"), b"a").expect("a");
+        fs::write(errors.join("b.pdf"), b"b").expect("b");
+        let moves = [
+            (errors.join("a.pdf"), input.join("a.pdf")),
+            (errors.join("b.pdf"), input.join("b.pdf")),
+            (errors.join("gone.pdf"), input.join("gone.pdf")),
+        ];
+        let (_, stuck) = move_all(&moves).expect_err("fails");
+        assert!(stuck.is_empty());
+        assert!(errors.join("a.pdf").exists() && errors.join("b.pdf").exists());
+        assert_eq!(fs::read_dir(&input).expect("input").count(), 0);
+        move_all(&moves[..2]).expect("moves");
+        assert!(input.join("b.pdf").exists());
     }
 }

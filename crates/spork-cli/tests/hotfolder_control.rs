@@ -834,3 +834,23 @@ fn a_test_run_names_a_data_source() {
     assert_eq!(data.reasons, ["data-source"]);
     service.stop();
 }
+
+/// A data rule that names the input itself does not let a retry replace a newer delivery.
+#[test]
+fn a_retry_keeps_a_newer_delivery_of_its_own_data_source() {
+    let site = Site::new();
+    let extra = "data = { pattern = '{name}.{ext}' }";
+    let service = site.start(&site.toml("", &site.folder("a", NUP, extra)));
+    let input = site.dir("a", "in");
+    write_in(&input, "x.pdf", b"not a PDF");
+    let first = site.wait_state("a", JobState::Error, 1)[0].job.clone();
+    service.pause("a").expect("pause");
+    write_in(&input, "x.pdf", b"the newer delivery");
+    let refused = service.retry("a", &first).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotAllowed, "{refused:?}");
+    assert_eq!(
+        fs::read(input.join("x.pdf")).expect("newer"),
+        b"the newer delivery"
+    );
+    service.stop();
+}
