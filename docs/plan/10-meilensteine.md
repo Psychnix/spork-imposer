@@ -212,7 +212,7 @@
   - [ ] M12d Betrieb: IPC (10.1) über Unix-Socket und Named Pipe mit Zugriffsschutz, `spork-hotfolderd run|status|service`, `spork hotfolder run`, systemd-, launchd- und Windows-Dienst, Installationsdoku je System (9.2). Test Nr. 16. Der offene Punkt Nr. 10 ist geklärt (Windows-Dienst mit SMB-Freigaben zuerst). Teile, ein PR je Teil:
     - [x] M12d1 Steuerung der Laufzeit: Schnittstelle `AutomationClient` im Prozess mit allen Methoden aus 10.1 (Status, Aufträge, Pausieren, Abbrechen, Erneut versuchen, Nachaktionen erneut, Konfiguration lesen, prüfen und speichern mit Neuladen, Testlauf, Benachrichtigungen), ohne Transport.
     - [x] M12d2 IPC: JSON-RPC je Zeile über Unix-Socket und Named Pipe mit Zugriffsschutz, `hello` mit Versionsprüfung, `spork-hotfolderd run|status`, `spork hotfolder run`, Dienstprotokoll `service.log`. Test Nr. 16.
-    - [ ] M12d3 Dienste: `spork-hotfolderd service install|uninstall|start|stop` für den Windows-Dienst, Units für systemd, plist für launchd, Installationsdoku je System (Windows zuerst).
+    - [x] M12d3 Dienste: `spork-hotfolderd service install|uninstall|start|stop` für den Windows-Dienst, Units für systemd, plist für launchd, Installationsdoku je System (Windows zuerst).
   - [ ] M12e Oberfläche: Arbeitsbereich Automatisierung (12.1 bis 12.6), Statusleiste (11.1), „Im Programm ausführen“, Infobereich `spork-hotfolderd tray` (11.2), Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Test Nr. 19.
 - **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.
 

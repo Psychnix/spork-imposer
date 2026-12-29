@@ -176,11 +176,17 @@ fn no_service_gives_exit_code_3() {
     assert_eq!(out.status.code(), Some(3));
 }
 
+/// On Windows `service install` changes the computer; `tests/windows_service.rs` covers it.
+#[cfg(not(windows))]
 #[test]
-fn the_service_commands_come_later() {
+fn the_service_commands_point_to_the_units_outside_windows() {
     let out = Command::new(DAEMON)
         .args(["service", "install"])
         .output()
         .expect("service");
     assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("hotfolder-service.md"),
+        "{out:?}"
+    );
 }

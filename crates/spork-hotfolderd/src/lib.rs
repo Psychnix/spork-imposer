@@ -7,12 +7,14 @@
 
 mod log;
 mod templates;
+#[cfg(windows)]
+pub mod winsvc;
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use serde_json::json;
@@ -244,6 +246,14 @@ fn state_dir_of(path: &Path, default: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The folder of `service.log`: the state folder of the configuration. When the file cannot
+/// be read and nothing goes to stderr (a service), the default state folder, so the reason
+/// the service stops is written somewhere.
+fn log_dir(options: &RunOptions, default: &Path) -> Option<PathBuf> {
+    state_dir_of(&options.config, default)
+        .or_else(|| (!options.log_to_stderr).then(|| default.to_path_buf()))
+}
+
 /// Reads and checks the configuration file without side effects.
 fn precheck(path: &Path, validate: &Validator) -> Result<(), RunError> {
     let text =
@@ -268,6 +278,24 @@ fn is_io(finding: &Finding) -> bool {
 /// The configuration has errors, another process owns it, the address is taken, or the
 /// signal handler cannot be installed.
 pub fn run(options: &RunOptions) -> Result<(), RunError> {
+    let (stop_sender, stop) = channel();
+    ctrlc::set_handler(move || {
+        let _ = stop_sender.send(());
+    })
+    .map_err(|e| RunError::Io(format!("cannot handle Ctrl+C: {e}")))?;
+    run_until(options, &stop, || {})
+}
+
+/// Runs the hotfolders of `options.config` until `stop` gets a message or its sender goes;
+/// `started` is called once the address is served (a service manager reports it running).
+///
+/// # Errors
+/// As [`run`], without the signal handler.
+pub fn run_until(
+    options: &RunOptions,
+    stop: &Receiver<()>,
+    started: impl FnOnce(),
+) -> Result<(), RunError> {
     // Relative folders would change their meaning in the jobs, which run elsewhere.
     let options = &RunOptions {
         library_dirs: absolute_dirs(&options.library_dirs),
@@ -275,14 +303,10 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
     };
     let default_state = default_state_dir(options.service)
         .ok_or_else(|| RunError::Io("the state folder of the user is unknown".to_owned()))?;
-    let log_dir = state_dir_of(&options.config, &default_state);
-    log::install(log_dir.as_deref(), options.log_to_stderr);
-
-    let (stop_sender, stop) = channel();
-    ctrlc::set_handler(move || {
-        let _ = stop_sender.send(());
-    })
-    .map_err(|e| RunError::Io(format!("cannot handle Ctrl+C: {e}")))?;
+    log::install(
+        log_dir(options, &default_state).as_deref(),
+        options.log_to_stderr,
+    );
 
     let access = if options.service {
         Access::Service
@@ -338,6 +362,7 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
         "hotfolder service started"
     );
     log_jobs(&service);
+    started();
     let _ = stop.recv();
     tracing::info!("hotfolder service stops");
     server.stop();
@@ -462,6 +487,37 @@ pub fn status(address: Option<Address>) -> Result<Found, RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_logs_to_the_default_state_folder_when_its_configuration_is_unreadable() {
+        let root = tempfile::tempdir().expect("temp");
+        let default = root.path().join("state");
+        let mut options = RunOptions {
+            config: root.path().join("missing.toml"),
+            service: true,
+            address: Address::new("h.sock"),
+            cli: PathBuf::from("spork"),
+            library_dirs: Vec::new(),
+            no_user_library: true,
+            log_to_stderr: false,
+        };
+        assert_eq!(log_dir(&options, &default), Some(default.clone()));
+        fs::write(&options.config, "schema_version = ").expect("write");
+        assert_eq!(log_dir(&options, &default), Some(default.clone()));
+        // In the foreground the reason goes to stderr; no folder is made for it.
+        options.log_to_stderr = true;
+        assert_eq!(log_dir(&options, &default), None);
+        let own = root.path().join("own");
+        fs::write(
+            &options.config,
+            format!(
+                "schema_version = 1\n[service]\nstate_dir = '{}'\n",
+                own.display()
+            ),
+        )
+        .expect("write");
+        assert_eq!(log_dir(&options, &default), Some(own));
+    }
 
     #[test]
     fn jobs_get_absolute_library_folders() {

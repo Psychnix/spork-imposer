@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Spork Imposer hotfolder service as a user service (spec `hotfolder` 9.2): the configuration
+# of the user and the address $XDG_RUNTIME_DIR/spork-imposer/hotfolder.sock.
+# Installation: docs/user/hotfolder-service.md. Install as
+# ~/.config/systemd/user/spork-hotfolderd.service.
+
+[Unit]
+Description=Spork Imposer hotfolder service (user)
+Documentation=https://github.com/Psychnix/spork-imposer/blob/main/docs/user/hotfolder-service.md
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/spork-hotfolderd run
+Restart=on-failure
+RestartSec=10s
+KillMode=mixed
+TimeoutStopSec=60s
+
+[Install]
+WantedBy=default.target
