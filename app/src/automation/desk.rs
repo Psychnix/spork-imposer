@@ -383,9 +383,24 @@ pub struct Log {
     pub more: bool,
     /// A page has arrived.
     pub loaded: bool,
+    /// The filter asked for last, while its page has not arrived (or failed to).
+    pub asked: Option<Filter>,
 }
 
 impl Log {
+    /// The filter the controls show and further changes build on: the one asked for last, with
+    /// the text of the shown one.
+    #[must_use]
+    pub fn wanted(&self) -> Filter {
+        self.asked.clone().map_or_else(
+            || self.filter.clone(),
+            |asked| Filter {
+                text: self.filter.text.clone(),
+                ..asked
+            },
+        )
+    }
+
     /// The jobs the filter text finds.
     pub fn found(&self) -> impl Iterator<Item = &JobSummary> {
         self.jobs.iter().filter(|r| self.filter.finds(&r.entry))

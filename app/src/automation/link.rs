@@ -575,6 +575,7 @@ impl Link {
                         } else {
                             let text = std::mem::take(&mut log.filter.text);
                             log.filter = Filter { text, ..filter };
+                            log.asked = None;
                             log.since = since;
                             log.jobs = jobs;
                         }
@@ -675,6 +676,7 @@ impl Link {
             }),
             Ask::Queue => Box::new(move || Answer::Queue(desk::read_queue(&*client, &names))),
             Ask::Log(filter) => {
+                self.desk.log.asked = Some(filter.clone());
                 self.log_ticket += 1;
                 self.pending.insert(Kind::Log);
                 self.desk.log_busy = true;
@@ -766,7 +768,7 @@ impl Link {
             self.ask(ctx, Ask::Queue);
         }
         if self.desk.log.loaded {
-            let filter = self.desk.log.filter.clone();
+            let filter = self.desk.log.wanted();
             self.ask(ctx, Ask::Log(filter));
         }
         if self.desk.stats.is_some() {

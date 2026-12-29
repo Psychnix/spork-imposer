@@ -126,6 +126,7 @@ fn a_notification_puts_the_job_at_its_place_in_the_queue_and_the_log() {
             )],
             more: false,
             loaded: true,
+            asked: None,
         },
         ..Desk::default()
     };

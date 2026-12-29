@@ -69,12 +69,12 @@ fn jobs(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let link = env.link;
     let desk = link.desk();
     if link.needs(Kind::Log) {
-        out.push(Out::Automation(Ask::Log(desk.log.filter.clone())));
+        out.push(Out::Automation(Ask::Log(desk.log.wanted())));
     }
     if link.needs(Kind::Config) {
         out.push(Out::Automation(Ask::Config));
     }
-    if let Some(filter) = filters(ui, env, &desk.log.filter, out) {
+    if let Some(filter) = filters(ui, env, &desk.log.wanted(), out) {
         out.push(Out::Automation(Ask::Log(filter)));
     }
     if let Some(error) = link.failure(Kind::Log) {

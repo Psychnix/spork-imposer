@@ -394,6 +394,33 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_second_filter_change_builds_on_the_first_one_still_on_its_way() {
+        let board = board();
+        let (_script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Log(Filter::default()));
+        frames(&mut link, &ctx, now, true, |l| l.desk().log.loaded);
+        board.hold();
+        // The panel builds each change on the filter its controls show.
+        let mut first = link.desk().log.wanted();
+        first.hotfolder = Some("a".to_owned());
+        link.ask(&ctx, Ask::Log(first));
+        let mut second = link.desk().log.wanted();
+        assert_eq!(
+            second.hotfolder.as_deref(),
+            Some("a"),
+            "the controls keep it"
+        );
+        second.state = Some(JobState::Error);
+        link.ask(&ctx, Ask::Log(second));
+        board.release();
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Log));
+        let shown = &link.desk().log.filter;
+        assert_eq!(shown.hotfolder.as_deref(), Some("a"));
+        assert_eq!(shown.state, Some(JobState::Error));
+        assert!(link.desk().log.asked.is_none());
+    }
+
+    #[test]
     fn an_action_reports_its_result_and_a_lost_link_forgets_the_desk() {
         let board = board();
         let (script, mut link, ctx, now) = connected(&board);
