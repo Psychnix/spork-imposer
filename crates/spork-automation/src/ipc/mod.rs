@@ -20,6 +20,9 @@ mod transport;
 #[path = "windows.rs"]
 mod transport;
 
+#[cfg(windows)]
+pub use transport::{OPERATORS_GROUP, account_sid};
+
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -143,8 +146,8 @@ impl fmt::Display for Address {
 pub enum Access {
     /// Only the account of the process (foreground, "user" addresses).
     User,
-    /// The account of the service and its group (Unix); on Windows also only system,
-    /// administrators and the owner until the operators group comes with the Windows service.
+    /// The account of the service and its group: on Unix the group of the process, on
+    /// Windows the local group [`OPERATORS_GROUP`] (besides system and administrators).
     Service,
 }
 

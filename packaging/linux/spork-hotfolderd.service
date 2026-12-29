@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Spork Imposer hotfolder service as a system service (spec `hotfolder` 9.2).
+# Installation: docs/user/hotfolder-service.md. The hotfolder folders are made writable in a
+# drop-in (`systemctl edit spork-hotfolderd`) with `ReadWritePaths=`.
+
+[Unit]
+Description=Spork Imposer hotfolder service
+Documentation=https://github.com/Psychnix/spork-imposer/blob/main/docs/user/hotfolder-service.md
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=spork-imposer
+Group=spork-imposer
+ExecStart=/usr/local/bin/spork-hotfolderd run --service
+Restart=on-failure
+RestartSec=10s
+# SIGTERM ends the runtime; running jobs are tried again at the next start.
+KillMode=mixed
+TimeoutStopSec=60s
+# /run/spork-imposer/hotfolder.sock: the folder 0770 for the service and its group.
+RuntimeDirectory=spork-imposer
+RuntimeDirectoryMode=0770
+# /var/lib/spork-imposer: journal, logs, owner lock.
+StateDirectory=spork-imposer
+StateDirectoryMode=0750
+# /etc/spork-imposer/hotfolders.toml.
+ConfigurationDirectory=spork-imposer
+ReadWritePaths=/etc/spork-imposer
+UMask=0007
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

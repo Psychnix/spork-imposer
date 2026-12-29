@@ -51,9 +51,48 @@ enum Command {
     },
     /// Install, remove, start or stop the Windows service.
     Service {
-        /// install, uninstall, start or stop.
-        action: String,
+        #[command(subcommand)]
+        action: ServiceAction,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum ServiceAction {
+    /// Install the service (as administrator).
+    Install,
+    /// Stop and remove the service.
+    Uninstall,
+    /// Start the service.
+    Start,
+    /// Stop the service.
+    Stop,
+    /// Run as the service (started by the service control manager).
+    #[command(hide = true)]
+    Host,
+}
+
+#[cfg(windows)]
+fn service(action: &ServiceAction) -> Result<(), RunError> {
+    use spork_hotfolderd::winsvc;
+    let text = match action {
+        ServiceAction::Install => winsvc::install()?,
+        ServiceAction::Uninstall => winsvc::uninstall()?,
+        ServiceAction::Start => winsvc::start()?,
+        ServiceAction::Stop => winsvc::stop()?,
+        ServiceAction::Host => return winsvc::host(),
+    };
+    print!("{text}");
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn service(action: &ServiceAction) -> Result<(), RunError> {
+    let _ = action;
+    Err(RunError::Usage(
+        "`service` manages the Windows service; under Linux and macOS the service runs from \
+         the systemd unit or the launchd plist (docs/user/hotfolder-service.md)"
+            .into(),
+    ))
 }
 
 fn run_command(command: Command) -> Result<(), RunError> {
@@ -94,9 +133,7 @@ fn run_command(command: Command) -> Result<(), RunError> {
             }
             Ok(())
         }
-        Command::Service { action } => Err(RunError::Usage(format!(
-            "`service {action}` is not available yet (milestone M12d3)"
-        ))),
+        Command::Service { action } => service(&action),
     }
 }
 

@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The account and group of the system service (systemd-sysusers, /usr/lib/sysusers.d/).
+u spork-imposer - "Spork Imposer hotfolder service" /var/lib/spork-imposer

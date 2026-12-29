@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Named Pipes (spec `hotfolder` 10.1): a DACL for system, administrators and the owner, the
-//! first instance exclusive (no foreign pipe of the same name), no remote clients. A fresh
+//! Named Pipes (spec `hotfolder` 10.1): a DACL for system, administrators and the owner (for
+//! the service also the operators group), the first instance exclusive (no foreign pipe of the same name), no remote clients. A fresh
 //! instance always waits, so the name never falls free while the server runs.
 
 use std::ffi::OsStr;
@@ -19,9 +19,11 @@ use windows_sys::Win32::Foundation::{
     LocalFree,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+use windows_sys::Win32::Security::{
+    LookupAccountNameW, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SID_NAME_USE,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
 };
@@ -34,6 +36,78 @@ use super::{Access, Address};
 
 /// System, administrators, owner (spec 10.1).
 const SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)";
+
+/// The local group whose members may connect to the service (spec 9.2); the Windows service
+/// creates it when it is installed.
+pub const OPERATORS_GROUP: &str = "Spork Imposer Operators";
+
+/// The SID of an account or group in SDDL form (`S-1-…`); `None` if the name is unknown.
+#[allow(unsafe_code, reason = "LookupAccountNameW and ConvertSidToStringSidW")]
+#[must_use]
+pub fn account_sid(name: &str) -> Option<String> {
+    let name = wide(OsStr::new(name));
+    let mut sid_len = 0u32;
+    let mut domain_len = 0u32;
+    let mut kind: SID_NAME_USE = 0;
+    // SAFETY: a size query; null buffers with zero lengths are allowed.
+    unsafe {
+        LookupAccountNameW(
+            ptr::null(),
+            name.as_ptr(),
+            ptr::null_mut(),
+            &mut sid_len,
+            ptr::null_mut(),
+            &mut domain_len,
+            &mut kind,
+        );
+    }
+    if sid_len == 0 {
+        return None;
+    }
+    let mut sid = vec![0u8; sid_len as usize];
+    let mut domain = vec![0u16; domain_len as usize];
+    // SAFETY: the buffers have the sizes the first call asked for.
+    let found = unsafe {
+        LookupAccountNameW(
+            ptr::null(),
+            name.as_ptr(),
+            sid.as_mut_ptr().cast(),
+            &mut sid_len,
+            domain.as_mut_ptr(),
+            &mut domain_len,
+            &mut kind,
+        )
+    };
+    if found == 0 {
+        return None;
+    }
+    let mut text: *mut u16 = ptr::null_mut();
+    // SAFETY: `sid` holds a valid SID; the string is freed below.
+    if unsafe { ConvertSidToStringSidW(sid.as_mut_ptr().cast::<std::ffi::c_void>(), &mut text) }
+        == 0
+    {
+        return None;
+    }
+    // SAFETY: a NUL-terminated wide string allocated by ConvertSidToStringSidW.
+    let result = unsafe {
+        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let value = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text.cast());
+        value
+    };
+    Some(result)
+}
+
+/// The DACL of the pipe: for the service also the operators group, if it exists.
+fn sddl(access: Access) -> String {
+    match access {
+        Access::Service => match account_sid(OPERATORS_GROUP) {
+            Some(sid) => format!("{SDDL}(A;;GRGW;;;{sid})"),
+            None => SDDL.to_owned(),
+        },
+        Access::User => SDDL.to_owned(),
+    }
+}
 const BUFFER: u32 = 64 * 1024;
 
 fn wide(text: &OsStr) -> Vec<u16> {
@@ -55,12 +129,13 @@ impl Stream {
 /// The pipe name with the instance that waits for the next client.
 pub(super) struct Listener {
     name: Vec<u16>,
+    sddl: String,
     waiting: Option<File>,
 }
 
 #[allow(unsafe_code, reason = "the Win32 calls that create a pipe instance")]
-fn create(name: &[u16], first: bool) -> io::Result<File> {
-    let sddl = wide(OsStr::new(SDDL));
+fn create(name: &[u16], sddl: &str, first: bool) -> io::Result<File> {
+    let sddl = wide(OsStr::new(sddl));
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: `sddl` is a NUL-terminated wide string; the descriptor is freed below.
     let converted = unsafe {
@@ -138,10 +213,10 @@ impl Listener {
     pub(super) fn accept(&mut self) -> io::Result<Stream> {
         let pipe = match self.waiting.take() {
             Some(pipe) => pipe,
-            None => create(&self.name, false)?,
+            None => create(&self.name, &self.sddl, false)?,
         };
         let connected = wait_for_client(&pipe);
-        match create(&self.name, false) {
+        match create(&self.name, &self.sddl, false) {
             Ok(next) => self.waiting = Some(next),
             Err(e) => tracing::warn!("ipc: next pipe instance: {e}"),
         }
@@ -151,12 +226,12 @@ impl Listener {
 
 /// Creates the first instance of the pipe.
 pub(super) fn bind(address: &Address, access: Access) -> io::Result<Listener> {
-    // The operators group of `Access::Service` comes with the Windows service (M12d3).
-    let _ = access;
     let name = wide(address.path().as_os_str());
-    let first = create(&name, true)?;
+    let sddl = sddl(access);
+    let first = create(&name, &sddl, true)?;
     Ok(Listener {
         name,
+        sddl,
         waiting: Some(first),
     })
 }

@@ -7,12 +7,14 @@
 
 mod log;
 mod templates;
+#[cfg(windows)]
+pub mod winsvc;
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use serde_json::json;
@@ -268,6 +270,24 @@ fn is_io(finding: &Finding) -> bool {
 /// The configuration has errors, another process owns it, the address is taken, or the
 /// signal handler cannot be installed.
 pub fn run(options: &RunOptions) -> Result<(), RunError> {
+    let (stop_sender, stop) = channel();
+    ctrlc::set_handler(move || {
+        let _ = stop_sender.send(());
+    })
+    .map_err(|e| RunError::Io(format!("cannot handle Ctrl+C: {e}")))?;
+    run_until(options, &stop, || {})
+}
+
+/// Runs the hotfolders of `options.config` until `stop` gets a message or its sender goes;
+/// `started` is called once the address is served (a service manager reports it running).
+///
+/// # Errors
+/// As [`run`], without the signal handler.
+pub fn run_until(
+    options: &RunOptions,
+    stop: &Receiver<()>,
+    started: impl FnOnce(),
+) -> Result<(), RunError> {
     // Relative folders would change their meaning in the jobs, which run elsewhere.
     let options = &RunOptions {
         library_dirs: absolute_dirs(&options.library_dirs),
@@ -277,12 +297,6 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
         .ok_or_else(|| RunError::Io("the state folder of the user is unknown".to_owned()))?;
     let log_dir = state_dir_of(&options.config, &default_state);
     log::install(log_dir.as_deref(), options.log_to_stderr);
-
-    let (stop_sender, stop) = channel();
-    ctrlc::set_handler(move || {
-        let _ = stop_sender.send(());
-    })
-    .map_err(|e| RunError::Io(format!("cannot handle Ctrl+C: {e}")))?;
 
     let access = if options.service {
         Access::Service
@@ -338,6 +352,7 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
         "hotfolder service started"
     );
     log_jobs(&service);
+    started();
     let _ = stop.recv();
     tracing::info!("hotfolder service stops");
     server.stop();

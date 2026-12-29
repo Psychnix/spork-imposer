@@ -150,6 +150,9 @@ jobs:
           SPORK_REQUIRE_XSD: ${{ runner.os == 'Linux' && '1' || '' }}
           # Image snapshots (plan 9.1): must match on Linux; during the spike a difference only warns elsewhere.
           SPORK_SNAPSHOTS: ${{ runner.os == 'Linux' && 'require' || 'lenient' }}
+          # The Windows runner runs as administrator: install, start, stop and remove the real
+          # hotfolder service (crates/spork-hotfolderd/tests/windows_service.rs).
+          SPORK_WINDOWS_SERVICE_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
         run: cargo nextest run --workspace --locked --profile ci
       - name: Upload snapshot differences
         if: always() && needs.changes.outputs.code == 'true'
