@@ -1591,7 +1591,15 @@ impl Runtime {
                     ready.push(vec![path]);
                 } else {
                     pending.batched = true;
-                    let key = group_key(&file_name(&path), &folder.config.mode);
+                    let name = file_name(&path);
+                    // Inputs that `retry` put back stay among themselves: their job keeps the
+                    // id the retry announced.
+                    let key = group_key(&name, &folder.config.mode).map(|key| {
+                        match folder.claims.get(&name) {
+                            Some((id, _)) => format!("{key}\n{id}"),
+                            None => key,
+                        }
+                    });
                     folder.batcher.add(&path, key, at);
                 }
             }
@@ -1659,9 +1667,20 @@ impl Runtime {
             .iter()
             .filter_map(|i| folder.claims.remove(&i.name))
             .collect();
-        if let Some((id, of)) = claimed.into_iter().next() {
-            job.id = id;
-            job.retry_of = Some(of);
+        let ids: BTreeSet<&String> = claimed.iter().map(|(id, _)| id).collect();
+        let retried: BTreeSet<&String> = claimed.iter().map(|(_, of)| of).collect();
+        if let [of] = retried.into_iter().collect::<Vec<_>>()[..] {
+            job.retry_of = Some(of.clone());
+        }
+        // The announced id only for exactly the inputs it was announced for: a job of other
+        // inputs too, or of a part of them (the mode changed since), gets its own, so no two
+        // jobs share one.
+        if let [id] = ids.into_iter().collect::<Vec<_>>()[..]
+            && claimed.len() == job.inputs.len()
+            && !folder.claims.values().any(|(other, _)| other == id)
+            && !self.jobs.contains_key(id)
+        {
+            job.id = id.clone();
         }
     }
 

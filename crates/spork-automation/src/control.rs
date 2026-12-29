@@ -480,7 +480,11 @@ impl Service {
     /// # Errors
     /// The findings with errors: of the file (`E_HF_IO` if it cannot be read), of the checks,
     /// or of the start (`E_HF_OWNED`, `E_HF_IO`).
-    pub fn start(options: ServiceOptions) -> Result<Self, Vec<Finding>> {
+    pub fn start(mut options: ServiceOptions) -> Result<Self, Vec<Finding>> {
+        // As the runtime does: the test run starts the program in another folder.
+        if let Ok(cli) = std::path::absolute(&options.runtime.cli) {
+            options.runtime.cli = cli;
+        }
         let text = fs::read_to_string(&options.config_path).map_err(|e| {
             vec![
                 Finding::new(crate::finding::codes::IO)

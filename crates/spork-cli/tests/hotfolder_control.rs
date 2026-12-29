@@ -610,3 +610,42 @@ fn a_rejected_retry_keeps_its_announced_id() {
     assert_eq!(new.retry_of.as_deref(), Some(first.as_str()));
     service.stop();
 }
+
+/// Two failed batches retried within one quiet window stay two jobs, each with the id its
+/// retry announced.
+#[test]
+fn retried_batches_keep_their_boundaries() {
+    let site = Site::new();
+    let folders = site.folder("a", NUP, "mode = { batch = { quiet_seconds = 1.0 } }");
+    let service = site.start(&site.toml("", &folders));
+    let input = site.dir("a", "in");
+    write_in(&input, "a.pdf", b"not a PDF");
+    write_in(&input, "b.pdf", b"not a PDF");
+    site.wait_state("a", JobState::Error, 1);
+    write_in(&input, "c.pdf", b"not a PDF");
+    write_in(&input, "d.pdf", b"not a PDF");
+    let jobs = site.wait_state("a", JobState::Error, 2);
+    assert!(jobs.iter().all(|j| j.inputs.len() == 2), "{jobs:?}");
+    service.pause("a").expect("pause");
+    let first = service.retry("a", &jobs[0].job).expect("retry");
+    let second = service.retry("a", &jobs[1].job).expect("retry");
+    service.resume("a").expect("resume");
+    wait_for("both announced jobs", || {
+        let all = site.jobs("a");
+        [&first, &second]
+            .iter()
+            .all(|id| all.iter().any(|e| &&e.job == id))
+    });
+    for (id, old) in [(&first, &jobs[0]), (&second, &jobs[1])] {
+        let new = site
+            .jobs("a")
+            .into_iter()
+            .find(|e| &e.job == id)
+            .expect("job");
+        assert_eq!(new.retry_of.as_deref(), Some(old.job.as_str()));
+        let names: Vec<&str> = new.inputs.iter().map(|i| i.name.as_str()).collect();
+        let before: Vec<&str> = old.inputs.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, before);
+    }
+    service.stop();
+}
