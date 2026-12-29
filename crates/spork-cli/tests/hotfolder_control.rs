@@ -363,8 +363,10 @@ fn failed_actions_run_again() {
     fs::remove_file(&copies).expect("remove blocker");
     fs::create_dir(&copies).expect("folder");
     service.retry_actions("a", &id).expect("retry actions");
+    // The retry journals the job without the failed result first: wait for the new one.
     wait_for("the action again", || {
-        site.jobs("a")[0].actions.iter().all(|a| a.ok)
+        let actions = &site.jobs("a")[0].actions;
+        !actions.is_empty() && actions.iter().all(|a| a.ok)
     });
     assert_eq!(fs::read_dir(&copies).expect("copies").count(), 1);
     assert_eq!(
