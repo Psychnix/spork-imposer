@@ -537,58 +537,124 @@ impl fmt::Debug for Server {
     }
 }
 
-/// Listens at `address` and answers the calls of spec 10.1 with `client`.
+/// An address taken before the service starts: nobody else can listen there, and calls wait
+/// until [`Reserved::serve`]. Dropping it gives the address back.
+pub struct Reserved {
+    address: Address,
+    listener: Option<transport::Listener>,
+}
+
+impl fmt::Debug for Reserved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reserved")
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Takes `address` with the access of `access`, before anything else of the service starts.
 ///
 /// # Errors
 /// The address is taken by a service that answers there (`AddrInUse`), something other than
-/// a socket lies at its place, its folder belongs to another account, or the system refuses.
+/// a socket lies at its place, its folder is shared or belongs to another account, or the
+/// system refuses.
+pub fn reserve(address: &Address, access: Access) -> io::Result<Reserved> {
+    Ok(Reserved {
+        address: address.clone(),
+        listener: Some(transport::bind(address, access)?),
+    })
+}
+
+impl Reserved {
+    /// Where the address is.
+    #[must_use]
+    pub fn address(&self) -> &Address {
+        &self.address
+    }
+
+    /// Answers the calls of spec 10.1 with `client` from now on.
+    ///
+    /// # Errors
+    /// The system has no thread for the server.
+    pub fn serve(
+        mut self,
+        client: Arc<dyn AutomationClient>,
+        server_version: &str,
+    ) -> io::Result<Server> {
+        let mut listener = self
+            .listener
+            .take()
+            .ok_or_else(|| io::Error::other("the address is no longer reserved"))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let context = Arc::new(Context {
+            client,
+            version: server_version.to_owned(),
+            stop: Arc::clone(&stop),
+        });
+        let spawned = thread::Builder::new()
+            .name("spork-ipc".to_owned())
+            .spawn(move || {
+                loop {
+                    let accepted = listener.accept();
+                    if context.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    match accepted {
+                        Ok(stream) => {
+                            tracing::info!("ipc: connection opened");
+                            let context = Arc::clone(&context);
+                            let spawned = thread::Builder::new()
+                                .name("spork-ipc-connection".to_owned())
+                                .spawn(move || {
+                                    connection(stream, &context);
+                                    tracing::info!("ipc: connection closed");
+                                });
+                            if let Err(e) = spawned {
+                                tracing::warn!("ipc: no thread for a connection: {e}");
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!("ipc: accept: {e}");
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                }
+            });
+        let thread = match spawned {
+            Ok(thread) => thread,
+            Err(e) => {
+                transport::remove(&self.address);
+                return Err(e);
+            }
+        };
+        Ok(Server {
+            address: self.address.clone(),
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        if self.listener.take().is_some() {
+            transport::remove(&self.address);
+        }
+    }
+}
+
+/// Listens at `address` and answers the calls of spec 10.1 with `client`: [`reserve`] and
+/// [`Reserved::serve`] in one step.
+///
+/// # Errors
+/// As [`reserve`] and [`Reserved::serve`].
 pub fn serve(
     client: Arc<dyn AutomationClient>,
     address: &Address,
     access: Access,
     server_version: &str,
 ) -> io::Result<Server> {
-    let mut listener = transport::bind(address, access)?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let context = Arc::new(Context {
-        client,
-        version: server_version.to_owned(),
-        stop: Arc::clone(&stop),
-    });
-    let thread = thread::Builder::new()
-        .name("spork-ipc".to_owned())
-        .spawn(move || {
-            loop {
-                let accepted = listener.accept();
-                if context.stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                match accepted {
-                    Ok(stream) => {
-                        tracing::info!("ipc: connection opened");
-                        let context = Arc::clone(&context);
-                        let spawned = thread::Builder::new()
-                            .name("spork-ipc-connection".to_owned())
-                            .spawn(move || {
-                                connection(stream, &context);
-                                tracing::info!("ipc: connection closed");
-                            });
-                        if let Err(e) = spawned {
-                            tracing::warn!("ipc: no thread for a connection: {e}");
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!("ipc: accept: {e}");
-                        thread::sleep(Duration::from_millis(50));
-                    }
-                }
-            }
-        })?;
-    Ok(Server {
-        address: address.clone(),
-        stop,
-        thread: Some(thread),
-    })
+    reserve(address, access)?.serve(client, server_version)
 }
 
 impl Server {

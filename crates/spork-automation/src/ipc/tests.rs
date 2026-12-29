@@ -392,7 +392,41 @@ mod unix {
     use super::*;
 
     fn mode(path: &Path) -> u32 {
-        fs::metadata(path).expect("metadata").permissions().mode() & 0o777
+        fs::metadata(path).expect("metadata").permissions().mode() & 0o7777
+    }
+
+    fn private_folder(path: &Path) {
+        fs::create_dir_all(path).expect("folder");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).expect("mode");
+    }
+
+    /// A folder that others may use (`/tmp`, a share) is refused and keeps its mode; a second
+    /// start at a running service's address leaves the folder alone too.
+    #[test]
+    fn a_shared_folder_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let shared = dir.path().join("shared");
+        fs::create_dir(&shared).expect("folder");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).expect("mode");
+        let client: Arc<dyn AutomationClient> = Arc::new(Fake::default());
+        let address = Address::new(shared.join("h.sock"));
+        let error = serve(Arc::clone(&client), &address, Access::User, "1").expect_err("shared");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(mode(&shared), 0o1777);
+        assert!(!address.path().exists());
+
+        let group = dir.path().join("group");
+        fs::create_dir(&group).expect("folder");
+        fs::set_permissions(&group, fs::Permissions::from_mode(0o770)).expect("mode");
+        let address = Address::new(group.join("h.sock"));
+        assert!(serve(Arc::clone(&client), &address, Access::User, "1").is_err());
+        assert_eq!(mode(&group), 0o770, "a user socket needs 0700");
+        let server = serve(Arc::clone(&client), &address, Access::Service, "1").expect("service");
+        assert_eq!(mode(&group), 0o770);
+
+        let busy = serve(client, server.address(), Access::User, "1").expect_err("busy");
+        assert_eq!(mode(&group), 0o770, "the refused start keeps the folder");
+        drop(busy);
     }
 
     #[test]
@@ -415,14 +449,14 @@ mod unix {
     fn a_stale_socket_is_replaced_and_other_files_are_not() {
         let dir = tempfile::tempdir().expect("temp dir");
         let stale = address(&dir);
-        fs::create_dir_all(stale.path().parent().expect("folder")).expect("folder");
+        private_folder(stale.path().parent().expect("folder"));
         drop(UnixListener::bind(stale.path()).expect("bind"));
         let client: Arc<dyn AutomationClient> = Arc::new(Fake::default());
         let server = serve(Arc::clone(&client), &stale, Access::User, "1").expect("replaced");
         IpcClient::connect(server.address(), "1").expect("connect");
 
         let other = address(&dir);
-        fs::create_dir_all(other.path().parent().expect("folder")).expect("folder");
+        private_folder(other.path().parent().expect("folder"));
         fs::write(other.path(), "data").expect("file");
         let error = serve(client, &other, Access::User, "1").expect_err("a file");
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);

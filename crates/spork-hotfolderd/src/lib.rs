@@ -213,6 +213,13 @@ fn validator(service: bool, extra: Vec<PathBuf>, no_user_library: bool) -> Valid
     })
 }
 
+/// The folders against the working folder of the service; the jobs run in another one.
+fn absolute_dirs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    dirs.iter()
+        .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.clone()))
+        .collect()
+}
+
 /// The arguments every job gets from the command line of the service.
 fn job_args(options: &RunOptions) -> Vec<String> {
     let mut args = Vec::new();
@@ -247,6 +254,11 @@ fn is_io(finding: &Finding) -> bool {
 /// The configuration has errors, another process owns it, the address is taken, or the
 /// signal handler cannot be installed.
 pub fn run(options: &RunOptions) -> Result<(), RunError> {
+    // Relative folders would change their meaning in the jobs, which run elsewhere.
+    let options = &RunOptions {
+        library_dirs: absolute_dirs(&options.library_dirs),
+        ..options.clone()
+    };
     let default_state = default_state_dir(options.service)
         .ok_or_else(|| RunError::Io("the state folder of the user is unknown".to_owned()))?;
     let log_dir = state_dir_of(&options.config, &default_state);
@@ -258,6 +270,14 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
     })
     .map_err(|e| RunError::Io(format!("cannot handle Ctrl+C: {e}")))?;
 
+    let access = if options.service {
+        Access::Service
+    } else {
+        Access::User
+    };
+    // The address comes first: a second service must not touch the state or the inputs.
+    let reserved = ipc::reserve(&options.address, access)
+        .map_err(|e| RunError::Io(format!("{}: {e}", options.address)))?;
     let mut runtime = RuntimeOptions::new(options.cli.clone(), Arc::new(SystemClock::new()));
     runtime.extra_args = job_args(options);
     let service = Service::start(ServiceOptions {
@@ -284,13 +304,8 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
         }
     })?;
     let service = Arc::new(service);
-    let access = if options.service {
-        Access::Service
-    } else {
-        Access::User
-    };
     let client: Arc<dyn AutomationClient> = Arc::clone(&service) as Arc<dyn AutomationClient>;
-    let server = match ipc::serve(client, &options.address, access, VERSION) {
+    let server = match reserved.serve(client, VERSION) {
         Ok(server) => server,
         Err(e) => {
             service.halt();
@@ -424,4 +439,28 @@ pub fn status(address: Option<Address>) -> Result<Found, RunError> {
         "no hotfolder service answers: {}",
         tried.join(", ")
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jobs_get_absolute_library_folders() {
+        let options = RunOptions {
+            config: PathBuf::from("h.toml"),
+            service: false,
+            address: Address::new("h.sock"),
+            cli: PathBuf::from("spork"),
+            library_dirs: absolute_dirs(&[PathBuf::from("team/lib")]),
+            no_user_library: true,
+            log_to_stderr: false,
+        };
+        let args = job_args(&options);
+        assert_eq!(args[0], "--library-dir");
+        let dir = PathBuf::from(&args[1]);
+        assert!(dir.is_absolute(), "{}", dir.display());
+        assert!(dir.ends_with("team/lib"));
+        assert_eq!(args[2], "--no-user-library");
+    }
 }

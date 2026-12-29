@@ -5,8 +5,9 @@
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 
 use super::{Access, Address};
 
@@ -38,6 +39,40 @@ fn modes(access: Access) -> (u32, u32) {
     }
 }
 
+/// Whether an existing folder may hold the socket: a real folder of this account that grants
+/// nobody more than `allowed`.
+fn check_folder(dir: &Path, allowed: u32) -> io::Result<()> {
+    let meta = fs::symlink_metadata(dir)?;
+    let refuse = |why: &str| {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{}: {why}; the socket needs a folder of its own",
+                dir.display()
+            ),
+        ))
+    };
+    if !meta.file_type().is_dir() {
+        return refuse("not a folder");
+    }
+    if meta.uid() != effective_uid() {
+        return refuse("another account owns the folder");
+    }
+    if meta.mode() & 0o7777 & !allowed != 0 {
+        return refuse(&format!(
+            "the folder grants more than {allowed:o} (it has {:o})",
+            meta.mode() & 0o7777
+        ));
+    }
+    Ok(())
+}
+
+#[allow(unsafe_code, reason = "geteuid has no preconditions and cannot fail")]
+fn effective_uid() -> u32 {
+    // SAFETY: `geteuid` only reads the effective user id of the process.
+    unsafe { libc::geteuid() }
+}
+
 /// Prepares the folder and binds the socket.
 pub(super) fn bind(address: &Address, access: Access) -> io::Result<Listener> {
     let path = address.path();
@@ -55,26 +90,12 @@ pub(super) fn bind(address: &Address, access: Access) -> io::Result<Listener> {
         fs::create_dir_all(up)?;
     }
     match DirBuilder::new().mode(dir_mode).create(dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        // Ours: the mode without the umask.
+        Ok(()) => fs::set_permissions(dir, Permissions::from_mode(dir_mode))?,
+        // Someone else's or shared: used only as it is, never changed.
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => check_folder(dir, dir_mode)?,
         Err(e) => return Err(e),
     }
-    if !fs::symlink_metadata(dir)?.file_type().is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{}: not a folder", dir.display()),
-        ));
-    }
-    // Fails when another account owns the folder.
-    fs::set_permissions(dir, Permissions::from_mode(dir_mode)).map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!(
-                "{}: cannot set the access of the folder (another account owns it?): {e}",
-                dir.display()
-            ),
-        )
-    })?;
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_socket() => {
             if UnixStream::connect(path).is_ok() {

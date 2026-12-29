@@ -31,7 +31,10 @@ fn address(root: &Path, name: &str) -> String {
             .unwrap_or_default();
         format!(r"\\.\pipe\spork-imposer-test-{unique}-{name}")
     } else {
-        root.join(format!("{name}.sock")).display().to_string()
+        root.join("run")
+            .join(format!("{name}.sock"))
+            .display()
+            .to_string()
     }
 }
 
@@ -104,6 +107,24 @@ fn the_status_comes_through_the_address() {
     assert!(text.status.success());
     let text = String::from_utf8(text.stdout).expect("utf-8");
     assert!(text.contains("a: "), "{text}");
+
+    // A second service at the same address with its own state leaves that state alone.
+    let other = root.join("other");
+    fs::create_dir_all(&other).expect("folder");
+    let other_config = other.join("hotfolders.toml");
+    fs::write(&other_config, config(&other, "template.flat-nup")).expect("configuration");
+    let second = Command::new(DAEMON)
+        .arg("run")
+        .arg("--config")
+        .arg(&other_config)
+        .args(["--no-user-library", "--address", &address])
+        .output()
+        .expect("second run");
+    assert_eq!(second.status.code(), Some(3), "{second:?}");
+    assert!(
+        !other.join("state").join("owner.lock").exists(),
+        "the runtime of the second service did not start"
+    );
 
     #[cfg(unix)]
     {
