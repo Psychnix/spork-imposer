@@ -16,17 +16,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::actions::{self, Context as ActionContext, Subject};
 use crate::clock::Clock;
 use crate::config::{Action, Config, Done, HotfolderConfig, Language, Mode, ServiceConfig};
+use crate::control::{ControlError, ErrorCode};
 use crate::exec::{self, AttemptResult, JobSpec, Limits, Report};
 use crate::finding::{Finding, codes};
 use crate::group::{Batcher, group_key};
 use crate::journal::{
-    ActionResult, Entry, InputRecord, JobError, JobState, Journal, actions_unfinished, format_utc,
-    last_states, new_job_id, parse_utc, sha256_file,
+    ActionResult, Entry, InputRecord, JobError, JobState, Journal, JournalListener, MovedFile,
+    actions_unfinished, format_utc, last_states, new_job_id, parse_utc, sha256_file,
 };
 use crate::names::{Vars, expand_pattern};
 use crate::owner::OwnerLock;
@@ -57,8 +59,30 @@ const JOURNAL_RETRY: Duration = Duration::from_secs(5);
 
 /// How often old files are deleted (spec 8).
 const SWEEP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The window of `done_24h` and `errors_24h` (spec 10.1), in seconds.
+const DAY: i64 = 24 * 60 * 60;
+/// How long a control call waits for the control thread.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What the runtime tells a [`Listener`] (spec 10.1 `subscribe`).
+#[derive(Clone, Debug)]
+pub enum RuntimeEvent {
+    /// A journal line was written.
+    Job {
+        /// Name of the hotfolder.
+        hotfolder: String,
+        /// The line as written.
+        entry: Box<Entry>,
+    },
+    /// The state of the hotfolders changed.
+    Status(Snapshot),
+}
+
+/// Told of journal lines and changes of state, on the control thread: it must return quickly.
+pub type Listener = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
 
 /// How the runtime runs.
+#[derive(Clone)]
 pub struct RuntimeOptions {
     /// The `spork` program.
     pub cli: PathBuf,
@@ -70,6 +94,8 @@ pub struct RuntimeOptions {
     pub extra_args: Vec<String>,
     /// Pause between two rounds of the control thread.
     pub tick: Duration,
+    /// Told of journal lines and changes of state.
+    pub listener: Option<Listener>,
 }
 
 impl RuntimeOptions {
@@ -82,6 +108,7 @@ impl RuntimeOptions {
             events: true,
             extra_args: Vec::new(),
             tick: Duration::from_millis(100),
+            listener: None,
         }
     }
 }
@@ -110,9 +137,26 @@ pub struct HistoryEvent {
     pub attempt: u32,
 }
 
+/// What a hotfolder does (spec 10.1 `status`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderState {
+    /// File system events and polling.
+    #[default]
+    Watching,
+    /// Not looking at the input folder (`pause`); queued and running jobs go on.
+    Paused,
+    /// Polling only (`polling_only`, or the system gives no events).
+    Polling,
+    /// The input folder cannot be read.
+    Error,
+}
+
 /// The state of one hotfolder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HotfolderStatus {
+    /// What the hotfolder does.
+    pub state: FolderState,
     /// Jobs that wait for a slot or for their next attempt.
     pub waiting: usize,
     /// Running jobs.
@@ -121,6 +165,10 @@ pub struct HotfolderStatus {
     pub done: usize,
     /// Failed jobs in the journal.
     pub error: usize,
+    /// Jobs finished in the last 24 hours.
+    pub done_24h: usize,
+    /// Jobs failed in the last 24 hours.
+    pub errors_24h: usize,
     /// The last problem with files or the journal.
     pub last_error: Option<String>,
 }
@@ -139,6 +187,17 @@ struct Shared {
     max_running: AtomicUsize,
 }
 
+/// A call from a control client, answered by the control thread.
+enum Command {
+    Pause { hotfolder: String, paused: bool },
+    Cancel { hotfolder: String, job: String },
+    Retry { hotfolder: String, job: String },
+    RetryActions { hotfolder: String, job: String },
+}
+
+/// The answer to a [`Command`]: a new job id for `Retry`.
+type Reply = Result<Option<String>, ControlError>;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -149,6 +208,7 @@ pub struct RuntimeHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
+    commands: Sender<(Command, Sender<Reply>)>,
 }
 
 impl RuntimeHandle {
@@ -182,6 +242,67 @@ impl RuntimeHandle {
     pub fn snapshot(&self) -> Snapshot {
         lock(&self.shared.snapshot).clone()
     }
+
+    fn call(&self, command: Command) -> Reply {
+        let gone = || ControlError::new(ErrorCode::Unavailable, "the runtime has ended");
+        let (sender, receiver) = channel();
+        self.commands.send((command, sender)).map_err(|_| gone())?;
+        receiver.recv_timeout(CALL_TIMEOUT).map_err(|_| gone())?
+    }
+
+    /// Stops or starts looking at the input folder of a hotfolder (`pause`/`resume`, spec
+    /// 10.1). Queued and running jobs go on.
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, or `unavailable` if the runtime has ended.
+    pub fn pause(&self, hotfolder: &str, paused: bool) -> Result<(), ControlError> {
+        self.call(Command::Pause {
+            hotfolder: hotfolder.to_owned(),
+            paused,
+        })
+        .map(|_| ())
+    }
+
+    /// Ends a waiting or running job on the error path with `E_HF_CANCELLED` (spec 10.1). A
+    /// running job ends once its child has ended.
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` for a finished job or one whose
+    /// results are being taken over, `unavailable`.
+    pub fn cancel(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.call(Command::Cancel {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })
+        .map(|_| ())
+    }
+
+    /// Moves the inputs of a failed job from the error folder back into the input folder; the
+    /// new job that they make gets the returned id and names the old one (`retry`, spec 10.1).
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` if the job did not fail, its error
+    /// actions still run or an input is no longer in the error folder, `io`, `unavailable`.
+    pub fn retry(&self, hotfolder: &str, job: &str) -> Result<String, ControlError> {
+        self.call(Command::Retry {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })?
+        .ok_or_else(|| ControlError::new(ErrorCode::Io, "no job id"))
+    }
+
+    /// Runs the failed post or error actions of a job again (`retry_actions`, spec 10.1).
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` if no action failed or the actions
+    /// still run, `io`, `unavailable`.
+    pub fn retry_actions(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.call(Command::RetryActions {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })
+        .map(|_| ())
+    }
 }
 
 impl Drop for RuntimeHandle {
@@ -214,6 +335,8 @@ struct Job {
     commit_tries: u32,
     /// Arguments of the last command line call, for the log.
     call: Vec<String>,
+    /// The failed job whose inputs this job runs again.
+    retry_of: Option<String>,
 }
 
 impl Job {
@@ -295,6 +418,37 @@ struct Folder {
     done: usize,
     error: usize,
     last_error: Option<String>,
+    /// `pause`: the input folder is not looked at.
+    paused: bool,
+    /// The input folder could not be read in the last look.
+    unreachable: bool,
+    /// When jobs ended in the last 24 hours (Unix seconds) and whether they failed.
+    recent: VecDeque<(i64, bool)>,
+    /// Inputs that `retry` put back, by file name.
+    claims: BTreeMap<String, Claim>,
+}
+
+/// An input that `retry` put back.
+#[derive(Clone, Debug)]
+struct Claim {
+    /// The id of the job it makes.
+    id: String,
+    /// The job it comes from.
+    retry_of: String,
+    /// What the file was: another file of the same name does not take the claim.
+    record: InputRecord,
+}
+
+impl Claim {
+    /// Whether an input is the file that was put back: the same content, or, where one side
+    /// was never read (a rejected input), the same size.
+    fn holds(&self, input: &InputRecord) -> bool {
+        if self.record.sha256.is_empty() || input.sha256.is_empty() {
+            self.record.size == input.size
+        } else {
+            self.record.sha256 == input.sha256
+        }
+    }
 }
 
 impl Folder {
@@ -311,6 +465,34 @@ impl Folder {
 
     fn note(&mut self, what: &str, error: &io::Error) {
         self.last_error = Some(format!("{what}: {error}"));
+    }
+
+    fn state(&self) -> FolderState {
+        if self.paused {
+            FolderState::Paused
+        } else if self.unreachable {
+            FolderState::Error
+        } else if self.watcher.uses_events() {
+            FolderState::Watching
+        } else {
+            FolderState::Polling
+        }
+    }
+
+    /// The subject of the actions of `entry` that have not run: where its files are now.
+    fn subject_of(&self, entry: &Entry) -> Subject {
+        let base = match &entry.action_base {
+            Some(base) => PathBuf::from(base),
+            None if entry.state == JobState::Error => self.error_dir.clone(),
+            None => self.output_dir.clone(),
+        };
+        let files: Vec<PathBuf> = entry.action_files.iter().map(PathBuf::from).collect();
+        let names = if entry.action_names.len() == files.len() {
+            entry.action_names.clone()
+        } else {
+            Vec::new()
+        };
+        Subject { base, files, names }
     }
 }
 
@@ -422,6 +604,157 @@ fn details(
             .unwrap_or_default(),
         subdir: sidecar.and_then(|s| s.output_subdir),
     })
+}
+
+/// When each job reached the end state it is in, and whether that is an error. Later lines
+/// in the same state (action results, retried actions) do not move the time.
+fn ended_at(entries: &[Entry]) -> Vec<(i64, bool)> {
+    let mut last: BTreeMap<&str, (JobState, &str)> = BTreeMap::new();
+    for e in entries {
+        match last.get_mut(e.job.as_str()) {
+            Some((state, _)) if *state == e.state => {}
+            Some(slot) => *slot = (e.state, e.at.as_str()),
+            None => {
+                last.insert(e.job.as_str(), (e.state, e.at.as_str()));
+            }
+        }
+    }
+    last.into_values()
+        .filter(|(state, _)| matches!(state, JobState::Done | JobState::Error))
+        .filter_map(|(state, at)| Some((parse_utc(at)?, state == JobState::Error)))
+        .collect()
+}
+
+/// Makes the folders and files of the service settings absolute: the command line runs in
+/// the staging folder of its job.
+pub fn absolute_paths(service: &mut ServiceConfig) {
+    service.state_dir = absolute(&service.state_dir);
+    service.library_dirs = service.library_dirs.iter().map(|d| absolute(d)).collect();
+    if !service.password_file.as_os_str().is_empty() {
+        service.password_file = absolute(&service.password_file);
+    }
+}
+
+/// The request a job of these inputs would make, as the runtime builds it: sidecar, data
+/// source, parameters, `output_pattern` and `output_subdir` (`test_file`).
+///
+/// # Errors
+/// What would send the job to the error path before a run (`E_HF_SIDECAR_INVALID`,
+/// `E_HF_DATA_MISSING`, …).
+pub fn plan_spec(
+    config: &HotfolderConfig,
+    input_dir: &Path,
+    paths: Vec<PathBuf>,
+    now: i64,
+) -> Result<JobSpec, Finding> {
+    let found = details(config, input_dir, &paths)?;
+    if let Some(subdir) = &found.subdir
+        && exec::subdir_escapes(&config.output_dir, subdir)
+    {
+        return Err(Finding::new(codes::SIDECAR_INVALID).arg("field", "output_subdir"));
+    }
+    let mut job = Job {
+        hotfolder: config.name.clone(),
+        id: new_job_id(),
+        inputs: Vec::new(),
+        paths,
+        extras: found.extras,
+        data: found.data,
+        data_sha: None,
+        template: found
+            .template
+            .unwrap_or_else(|| template_reference(&config.template)),
+        profile: found.profile,
+        params: found.params,
+        pages: found.pages,
+        output_pattern: None,
+        subdir: found.subdir,
+        now,
+        attempt: 1,
+        commit_tries: 0,
+        call: Vec::new(),
+        retry_of: None,
+    };
+    job.output_pattern = output_name(config, &job)?;
+    Ok(job.spec())
+}
+
+/// Like [`exec::move_into`], and notes the name of every file before and after.
+fn move_noting(
+    paths: &[PathBuf],
+    dir: &Path,
+    moved: &mut Vec<PathBuf>,
+    noted: &mut Vec<MovedFile>,
+) -> io::Result<()> {
+    for path in paths {
+        let before = moved.len();
+        let result = exec::move_into(std::slice::from_ref(path), dir, moved);
+        if let Some(to) = moved.get(before) {
+            noted.push(MovedFile {
+                name: file_name(path),
+                to: file_name(to),
+            });
+        }
+        result?;
+    }
+    Ok(())
+}
+
+/// A file in the error folder with its name in the input folder.
+type Back = (PathBuf, String);
+
+/// The inputs and the sidecars and data source of a failed job in the error folder, each
+/// with its name in the input folder (`retry`). An input must still have the content the job
+/// read.
+fn retry_files(folder: &Folder, entry: &Entry) -> Result<(Vec<Back>, Vec<Back>), ControlError> {
+    let gone = |name: &str| {
+        ControlError::new(
+            ErrorCode::NotAllowed,
+            format!("{name} is no longer in the error folder"),
+        )
+    };
+    let place = |name: &str| {
+        entry
+            .error_files
+            .iter()
+            .find(|f| f.name == name)
+            .map_or_else(|| name.to_owned(), |f| f.to.clone())
+    };
+    let mut inputs = Vec::new();
+    for input in &entry.inputs {
+        let at = folder.error_dir.join(place(&input.name));
+        let Some(probe) = stability::probe(&at) else {
+            return Err(gone(&input.name));
+        };
+        // A rejected input was not read: its size is all that is known.
+        let same = if input.sha256.is_empty() {
+            probe.size == input.size
+        } else {
+            sha256_file(&at).is_ok_and(|sha| sha == input.sha256)
+        };
+        if !same {
+            return Err(gone(&input.name));
+        }
+        inputs.push((at, input.name.clone()));
+    }
+    let names: BTreeSet<&str> = entry.inputs.iter().map(|i| i.name.as_str()).collect();
+    let mut extras: Vec<Back> = entry
+        .error_files
+        .iter()
+        .filter(|f| !names.contains(f.name.as_str()))
+        .map(|f| (folder.error_dir.join(&f.to), f.name.clone()))
+        .filter(|(at, _)| stability::probe(at).is_some())
+        .collect();
+    // An older journal line names no files: the sidecars keep their names.
+    if entry.error_files.is_empty() {
+        for (at, name) in &inputs {
+            let sidecar = sidecar_path(at);
+            if stability::probe(&sidecar).is_some() {
+                extras.push((sidecar, file_name(&sidecar_path(Path::new(name)))));
+            }
+        }
+    }
+    Ok((inputs, extras))
 }
 
 /// Fills the hotfolder variables into `output_pattern`.
@@ -663,6 +996,12 @@ struct Runtime {
     last_sweep: Duration,
     /// Action results whose journal line could not be written yet, by job.
     unwritten: BTreeMap<String, (String, Entry)>,
+    /// Calls of control clients.
+    commands: Receiver<(Command, Sender<Reply>)>,
+    /// The stop of each running attempt, by job.
+    stops: BTreeMap<String, Arc<AtomicBool>>,
+    /// Running jobs that `cancel` ends.
+    cancelling: BTreeSet<String>,
 }
 
 /// The actions of one job, run by a thread of their own.
@@ -712,11 +1051,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
     }
     let state_dir = absolute(&service.state_dir);
     let lock_file = OwnerLock::acquire(&state_dir, PROGRAM, options.clock.as_ref())?;
-    service.state_dir = state_dir.clone();
-    service.library_dirs = service.library_dirs.iter().map(|d| absolute(d)).collect();
-    if !service.password_file.as_os_str().is_empty() {
-        service.password_file = absolute(&service.password_file);
-    }
+    absolute_paths(&mut service);
     let cores = thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut scheduler = Scheduler::new(service.effective_max_parallel(cores) as usize);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -746,8 +1081,23 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 }
             })
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let mut journal = journal;
+        if let Some(listener) = &options.listener {
+            let listener = Arc::clone(listener);
+            journal.set_listener(Some(JournalListener(Arc::new(move |hotfolder, entry| {
+                listener(RuntimeEvent::Job {
+                    hotfolder: hotfolder.to_owned(),
+                    entry: Box::new(entry.clone()),
+                });
+            }))));
+        }
         let (entries, _) = Journal::load(&state_dir, &name)
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let since = now - DAY;
+        let recent: VecDeque<(i64, bool)> = ended_at(&entries)
+            .into_iter()
+            .filter(|(at, _)| *at >= since)
+            .collect();
         let input_dir = absolute(&config.input_dir);
         scheduler.set_concurrency(&name, config.concurrency as usize);
         let watcher = Watcher::new(
@@ -771,6 +1121,10 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 done: 0,
                 error: 0,
                 last_error: None,
+                paused: false,
+                unreachable: false,
+                recent,
+                claims: BTreeMap::new(),
                 input_dir,
                 config,
             },
@@ -778,6 +1132,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         histories.insert(name, entries);
     }
     let (action_sender, action_receiver) = channel();
+    let (commands, command_receiver) = channel();
     let last_sweep = options.clock.monotonic();
     let mut runtime = Runtime {
         service,
@@ -796,6 +1151,9 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         action_receiver,
         input_dirs,
         last_sweep,
+        commands: command_receiver,
+        stops: BTreeMap::new(),
+        cancelling: BTreeSet::new(),
     };
     for (name, entries) in histories {
         runtime.recover(&name, &entries);
@@ -812,10 +1170,246 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         stop: cancel,
         thread: Some(thread),
         shared,
+        commands,
     })
 }
 
 impl Runtime {
+    // Control calls (spec 10.1).
+
+    fn command(&mut self, command: Command) -> Reply {
+        match command {
+            Command::Pause { hotfolder, paused } => {
+                let folder = self.folder_mut(&hotfolder)?;
+                folder.paused = paused;
+                self.publish();
+                Ok(None)
+            }
+            Command::Cancel { hotfolder, job } => self.cancel_job(&hotfolder, &job).map(|()| None),
+            Command::Retry { hotfolder, job } => self.retry_job(&hotfolder, &job).map(Some),
+            Command::RetryActions { hotfolder, job } => {
+                self.retry_actions(&hotfolder, &job).map(|()| None)
+            }
+        }
+    }
+
+    fn folder_mut(&mut self, hotfolder: &str) -> Result<&mut Folder, ControlError> {
+        self.folders
+            .get_mut(hotfolder)
+            .ok_or_else(|| ControlError::new(ErrorCode::NoSuchHotfolder, hotfolder.to_owned()))
+    }
+
+    /// The last journal entry of a job that the runtime no longer holds.
+    fn last_entry(&self, hotfolder: &str, job: &str) -> Result<Entry, ControlError> {
+        let (entries, _) = Journal::load(&self.service.state_dir, hotfolder)
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+        last_states(&entries)
+            .into_iter()
+            .find(|e| e.job == job)
+            .ok_or_else(|| ControlError::new(ErrorCode::NoSuchJob, job.to_owned()))
+    }
+
+    fn cancel_job(&mut self, hotfolder: &str, id: &str) -> Result<(), ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: &str| ControlError::new(ErrorCode::NotAllowed, why.to_owned());
+        if !self.jobs.get(id).is_some_and(|j| j.hotfolder == hotfolder) {
+            let entry = self.last_entry(hotfolder, id)?;
+            return Err(not_allowed(
+                &format!("the job is {:?}", entry.state).to_lowercase(),
+            ));
+        }
+        if let Some(stop) = self.stops.get(id) {
+            stop.store(true, Ordering::SeqCst);
+            self.cancelling.insert(id.to_owned());
+            return Ok(());
+        }
+        if self
+            .later
+            .iter()
+            .any(|(_, later, what)| later == id && matches!(what, Later::Commit(..)))
+        {
+            return Err(not_allowed("its results are being taken over"));
+        }
+        let Some(mut job) = self.jobs.remove(id) else {
+            return Err(ControlError::new(ErrorCode::NoSuchJob, id.to_owned()));
+        };
+        self.scheduler.remove(hotfolder, id);
+        self.later.retain(|(_, later, _)| later != id);
+        if let Some(folder) = self.folders.get_mut(hotfolder)
+            && folder.held.remove(id).is_some()
+        {
+            // A restored job not yet released has no sidecar or data source collected: they
+            // go with it, or a later file of the same name would take them.
+            job.extras = extras_of(&folder.config, &folder.input_dir, &job.paths).0;
+        }
+        self.fail(&job, codes::CANCELLED, BTreeMap::new(), None);
+        self.publish();
+        Ok(())
+    }
+
+    fn retry_job(&mut self, hotfolder: &str, id: &str) -> Result<String, ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: String| ControlError::new(ErrorCode::NotAllowed, why);
+        if self.jobs.contains_key(id) {
+            return Err(not_allowed("the job has not ended".to_owned()));
+        }
+        let entry = self.last_entry(hotfolder, id)?;
+        if entry.state != JobState::Error {
+            return Err(not_allowed("the job did not fail".to_owned()));
+        }
+        if self.action_runs.contains_key(id) || entry.actions_wait {
+            return Err(not_allowed("its error actions have not ended".to_owned()));
+        }
+        // A line still to be written would follow the hand-over and hide it after a restart.
+        if self.unwritten.contains_key(id) {
+            return Err(not_allowed(
+                "its journal line is not written yet".to_owned(),
+            ));
+        }
+        let at = format_utc(self.options.clock.now_unix());
+        let folder = self.folder_mut(hotfolder)?;
+        let _placing = exec::placing();
+        let (inputs, extras) = retry_files(folder, &entry)?;
+        // Nothing moves before every file can: a name taken in the input folder would lose
+        // the sidecar or data source its input needs.
+        // Only a data source may already be there: other jobs can share it. A sidecar there
+        // belongs to another delivery and would set the template and parameters.
+        let shared: BTreeSet<String> = entry
+            .inputs
+            .iter()
+            .filter_map(|i| scan::data_source_name(&i.name, &folder.config))
+            .collect();
+        // An input name is never shared, even where `data.pattern` names the input itself: a
+        // newer delivery there would be replaced.
+        let taken = |name: &String| exec::exists(&folder.input_dir.join(name));
+        for (_, name) in &inputs {
+            if taken(name) {
+                return Err(not_allowed(format!("{name} is in the input folder")));
+            }
+        }
+        for (_, name) in &extras {
+            if !shared.contains(name) && taken(name) {
+                return Err(not_allowed(format!("{name} is in the input folder")));
+            }
+        }
+        // A move of the failed job still pending would take a restored file back to the error
+        // folder: the retry waits until it is done.
+        let pending: BTreeSet<&PathBuf> = folder
+            .leftovers
+            .iter()
+            .flat_map(|l| l.inputs.iter().map(|(path, _)| path).chain(&l.extras))
+            .collect();
+        for (_, name) in inputs.iter().chain(&extras) {
+            if pending.contains(&folder.input_dir.join(name)) {
+                return Err(not_allowed(format!("{name} is still being moved")));
+            }
+        }
+        let new_id = new_job_id();
+        // Journaled first: a restart before the new job is made keeps the inputs in the
+        // input folder for it, instead of finishing an error move.
+        let mut handed = entry.clone();
+        handed.retried = Some(new_id.clone());
+        handed.at = at;
+        folder
+            .journal
+            .append(handed.clone())
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+        let moved = Self::put_back(folder, id, &new_id, &entry, &inputs, &extras);
+        if moved.is_err() {
+            // Nothing for a new job: the files stay where a later retry finds them.
+            handed.retried = None;
+            if let Err(e) = folder.journal.append(handed) {
+                folder.note("journal", &e);
+            }
+        }
+        moved.map(|()| new_id)
+    }
+
+    /// Moves the files of a failed job back into the input folder and claims its inputs.
+    fn put_back(
+        folder: &mut Folder,
+        id: &str,
+        new_id: &str,
+        entry: &Entry,
+        inputs: &[Back],
+        extras: &[Back],
+    ) -> Result<(), ControlError> {
+        // Sidecars and the data source first: the inputs must not be found without them. A
+        // data source already in the input folder stays.
+        let mut moves: Vec<(PathBuf, PathBuf)> = extras
+            .iter()
+            .map(|(from, name)| (from.clone(), folder.input_dir.join(name)))
+            .filter(|(_, to)| !exec::exists(to))
+            .collect();
+        let mut claimed = Vec::new();
+        for (from, name) in inputs {
+            let Some(record) = entry.inputs.iter().find(|i| &i.name == name) else {
+                continue;
+            };
+            claimed.push(name.clone());
+            moves.push((from.clone(), folder.input_dir.join(name)));
+            let claim = Claim {
+                id: new_id.to_owned(),
+                retry_of: id.to_owned(),
+                record: record.clone(),
+            };
+            folder.claims.insert(name.clone(), claim);
+        }
+        let moved = move_all(&moves);
+        if let Err((e, stuck)) = moved {
+            // All or nothing: the files moved so far go back, so a later retry finds the whole
+            // job in the error folder and discovery does not take a part of it.
+            for name in &claimed {
+                folder.claims.remove(name);
+            }
+            for (path, why) in stuck {
+                let what = format!("retry: {} could not go back", path.display());
+                folder.note(&what, &why);
+            }
+            return Err(ControlError::new(ErrorCode::Io, e.to_string()));
+        }
+        Ok(())
+    }
+
+    fn retry_actions(&mut self, hotfolder: &str, id: &str) -> Result<(), ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: &str| ControlError::new(ErrorCode::NotAllowed, why.to_owned());
+        if self.action_runs.contains_key(id) || self.unwritten.contains_key(id) {
+            return Err(not_allowed("the actions have not ended"));
+        }
+        if self.jobs.contains_key(id) {
+            return Err(not_allowed("the job has not ended"));
+        }
+        let mut entry = self.last_entry(hotfolder, id)?;
+        if entry.actions_wait {
+            return Err(not_allowed("the error actions wait for the inputs"));
+        }
+        if !entry.actions.iter().any(|a| !a.ok) {
+            return Err(not_allowed("no action failed"));
+        }
+        entry.actions.retain(|a| a.ok);
+        // Journaled first: a retry that a stop interrupts runs again after the restart.
+        entry.at = format_utc(self.options.clock.now_unix());
+        let folder = self.folder_mut(hotfolder)?;
+        folder
+            .journal
+            .append(entry.clone())
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+        let log = exec::log_path(&self.service.state_dir, hotfolder, entry.now, &entry.job);
+        let log = log.exists().then_some(log);
+        let folder = self.folder_mut(hotfolder)?;
+        let subject = folder.subject_of(&entry);
+        self.begin_actions(hotfolder, entry, subject, log);
+        if self.action_runs.contains_key(id) {
+            Ok(())
+        } else {
+            Err(ControlError::new(
+                ErrorCode::Io,
+                "the actions did not start",
+            ))
+        }
+    }
+
     fn run(mut self, receiver: &Receiver<(String, AttemptResult)>) {
         while !self.cancel.load(Ordering::SeqCst) {
             self.tick();
@@ -835,8 +1429,19 @@ impl Runtime {
     /// Waits for the workers, which end their children. Results stay where they are: a
     /// successful attempt left its report, the others are tried again.
     fn wind_down(&mut self, receiver: &Receiver<(String, AttemptResult)>) {
+        for stop in self.stops.values() {
+            stop.store(true, Ordering::SeqCst);
+        }
         for (_, worker) in std::mem::take(&mut self.workers) {
             let _ = worker.join();
+        }
+        for (id, result) in receiver.try_iter() {
+            if self.cancelling.contains(&id) {
+                // An acknowledged `cancel` ends in the error path, not in a restart.
+                self.finished(&id, result);
+            } else if result.outcome == Outcome::Cancelled {
+                self.mark_stopped(&id);
+            }
         }
         // Actions see the stop too; what they finished is recorded.
         let threads: Vec<JoinHandle<()>> = self
@@ -849,11 +1454,6 @@ impl Runtime {
         }
         self.collect_actions();
         self.write_unwritten();
-        for (id, result) in receiver.try_iter() {
-            if result.outcome == Outcome::Cancelled {
-                self.mark_stopped(&id);
-            }
-        }
     }
 
     /// Notes in the staging folder that a stop, not a crash, ended the attempt.
@@ -867,6 +1467,10 @@ impl Runtime {
 
     fn tick(&mut self) {
         let at = self.options.clock.monotonic();
+        while let Ok((command, reply)) = self.commands.try_recv() {
+            let answer = self.command(command);
+            let _ = reply.send(answer);
+        }
         self.collect_actions();
         self.start_ready();
         self.write_unwritten();
@@ -877,15 +1481,30 @@ impl Runtime {
         self.run_later(at);
         let names: Vec<String> = self.folders.keys().cloned().collect();
         for name in &names {
-            self.look(name, at);
+            // Jobs the journal already holds go on during a pause; new inputs wait.
             self.release(name, at);
+            if let Some(folder) = self.folders.get_mut(name)
+                && folder.paused
+            {
+                // So do the moves that ended jobs could not finish yet.
+                if !folder.leftovers.is_empty() && folder.watcher.due_poll(at) {
+                    retry_leftovers(folder);
+                }
+                continue;
+            }
+            self.look(name, at);
             self.follow(name, at);
         }
         self.dispatch();
         self.publish();
     }
 
-    fn publish(&self) {
+    fn publish(&mut self) {
+        let since = self.options.clock.now_unix() - DAY;
+        for folder in self.folders.values_mut() {
+            // Recovered times are in the order the jobs were made, not finished.
+            folder.recent.retain(|(at, _)| *at >= since);
+        }
         let mut snapshot = Snapshot::default();
         for (name, folder) in &self.folders {
             let running = self
@@ -897,15 +1516,28 @@ impl Runtime {
             snapshot.hotfolders.insert(
                 name.clone(),
                 HotfolderStatus {
+                    state: folder.state(),
                     waiting: jobs.saturating_sub(running),
                     running,
                     done: folder.done,
                     error: folder.error,
+                    done_24h: folder.recent.iter().filter(|(_, e)| !e).count(),
+                    errors_24h: folder.recent.iter().filter(|(_, e)| *e).count(),
                     last_error: folder.last_error.clone(),
                 },
             );
         }
-        *lock(&self.shared.snapshot) = snapshot;
+        let changed = {
+            let mut shared = lock(&self.shared.snapshot);
+            let changed = *shared != snapshot;
+            if changed {
+                shared.clone_from(&snapshot);
+            }
+            changed
+        };
+        if changed && let Some(listener) = &self.options.listener {
+            listener(RuntimeEvent::Status(snapshot));
+        }
     }
 
     /// Writes the journal line of a job.
@@ -944,11 +1576,19 @@ impl Runtime {
             action_names: Vec::new(),
             actions_wait: false,
             params_cut: Vec::new(),
+            retry_of: job.retry_of.clone(),
+            error_files: Vec::new(),
+            retried: None,
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
             folder.note("journal", &e);
             return Err(e);
+        }
+        if matches!(state, JobState::Done | JobState::Error) {
+            folder
+                .recent
+                .push_back((self.options.clock.now_unix(), state == JobState::Error));
         }
         let mut history = lock(&self.shared.history);
         if history.len() == MAX_HISTORY {
@@ -981,9 +1621,11 @@ impl Runtime {
             Ok(listed) => listed,
             Err(e) => {
                 folder.note("input folder", &e);
+                folder.unreachable = true;
                 return;
             }
         };
+        folder.unreachable = false;
         let known: BTreeSet<&PathBuf> = self
             .jobs
             .values()
@@ -1024,6 +1666,8 @@ impl Runtime {
             }
             match folder.tracker.observe(&path, probe, at) {
                 Verdict::Gone => {
+                    // A file of the same name that comes later is another delivery.
+                    folder.claims.remove(&file_name(&path));
                     folder.pending.remove(&path);
                     folder.batcher.remove(&path);
                     continue;
@@ -1087,7 +1731,15 @@ impl Runtime {
                     ready.push(vec![path]);
                 } else {
                     pending.batched = true;
-                    let key = group_key(&file_name(&path), &folder.config.mode);
+                    let name = file_name(&path);
+                    // Inputs that `retry` put back stay among themselves: their job keeps the
+                    // id the retry announced.
+                    let key = group_key(&name, &folder.config.mode).map(|key| {
+                        match folder.claims.get(&name) {
+                            Some(claim) => format!("{key}\n{}", claim.id),
+                            None => key,
+                        }
+                    });
                     folder.batcher.add(&path, key, at);
                 }
             }
@@ -1140,7 +1792,36 @@ impl Runtime {
             attempt: 0,
             commit_tries: 0,
             call: Vec::new(),
+            retry_of: None,
         })
+    }
+
+    /// Inputs that `retry` put back make the job it announced, also on the error path. Every
+    /// claim of the batch goes, or a later file of the same name would take its id.
+    fn claim(&mut self, job: &mut Job) {
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return;
+        };
+        let claimed: Vec<Claim> = job
+            .inputs
+            .iter()
+            .filter_map(|i| folder.claims.remove(&i.name).filter(|c| c.holds(i)))
+            .collect();
+        let ids: BTreeSet<&String> = claimed.iter().map(|c| &c.id).collect();
+        let retried: BTreeSet<&String> = claimed.iter().map(|c| &c.retry_of).collect();
+        if let [of] = retried.into_iter().collect::<Vec<_>>()[..] {
+            job.retry_of = Some(of.clone());
+        }
+        // The announced id only for exactly the inputs it was announced for: a job of other
+        // inputs too, or of a part of them (the mode changed since), gets its own, so no two
+        // jobs share one.
+        if let [id] = ids.into_iter().collect::<Vec<_>>()[..]
+            && claimed.len() == job.inputs.len()
+            && !folder.claims.values().any(|c| &c.id == id)
+            && !self.jobs.contains_key(id)
+        {
+            job.id = id.clone();
+        }
     }
 
     /// A candidate that goes to the error path without a run.
@@ -1166,6 +1847,7 @@ impl Runtime {
             return;
         };
         job.extras = extras;
+        self.claim(&mut job);
         self.fail(&job, code, BTreeMap::new(), None);
     }
 
@@ -1191,6 +1873,7 @@ impl Runtime {
         let Some(mut job) = self.new_job(name, inputs, paths) else {
             return;
         };
+        self.claim(&mut job);
         if let Err(finding) = self.complete(&mut job) {
             let code = codes::ALL
                 .into_iter()
@@ -1306,7 +1989,8 @@ impl Runtime {
             .zip(job.inputs.iter().map(|i| i.sha256.clone()))
             .collect();
         let sender = self.sender.clone();
-        let cancel = Arc::clone(&self.cancel);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.stops.insert(job.id.clone(), Arc::clone(&cancel));
         let output_dir = folder.output_dir.clone();
         let subdir = job.subdir.clone();
         let data = job.data.clone().zip(job.data_sha.clone());
@@ -1354,7 +2038,16 @@ impl Runtime {
         if let Some(worker) = self.workers.remove(id) {
             let _ = worker.join();
         }
-        // Only a stop cancels; the job stays as it is.
+        self.stops.remove(id);
+        if self.cancelling.remove(id) {
+            // `cancel`: the error path, whatever the child did meanwhile.
+            if let Some(job) = self.jobs.remove(id) {
+                self.scheduler.finish(&job.hotfolder);
+                self.fail(&job, codes::CANCELLED, BTreeMap::new(), None);
+            }
+            return;
+        }
+        // Otherwise only a stop cancels; the job stays as it is.
         if result.outcome == Outcome::Cancelled {
             self.mark_stopped(id);
             return;
@@ -1579,8 +2272,9 @@ impl Runtime {
         // Inputs first: after a crash in between, the job is not run without its sidecar.
         // What arrived counts even if a later file fails.
         let mut moved = Vec::new();
-        let transfer = exec::move_into(&own, &folder.error_dir, &mut moved)
-            .and_then(|()| exec::move_inputs(&extras, &folder.error_dir).map(|_| ()));
+        let mut placed = Vec::new();
+        let transfer = move_noting(&own, &folder.error_dir, &mut moved, &mut placed)
+            .and_then(|()| move_noting(&extras, &folder.error_dir, &mut Vec::new(), &mut placed));
         let waiting = transfer.is_err();
         match transfer {
             Ok(()) => {}
@@ -1641,6 +2335,7 @@ impl Runtime {
             e.exit_code = exit;
             e.issues = issues;
             e.duration_ms = duration;
+            e.error_files = placed;
             if planned > 0 {
                 e.actions_planned = Some(planned);
                 e.action_files = lossy(&moved);
@@ -1953,10 +2648,44 @@ impl Runtime {
                         folder.done += 1;
                         folder.done_dir()
                     };
+                    // Inputs that `retry` put back wait for their new job, under its id.
+                    let mut kept = BTreeSet::new();
+                    if entry.retried.is_some()
+                        && entry
+                            .inputs
+                            .iter()
+                            .all(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
+                        && let Err(e) = finish_retry(&folder.input_dir, &folder.error_dir, entry)
+                    {
+                        // Back to the error folder as a whole: a later retry takes it again.
+                        folder.note("retry after a restart", &e);
+                    }
+                    if let Some(new_id) = &entry.retried
+                        && entry
+                            .inputs
+                            .iter()
+                            .all(|i| stability::probe(&folder.input_dir.join(&i.name)).is_some())
+                    {
+                        for input in &entry.inputs {
+                            let path = folder.input_dir.join(&input.name);
+                            if newest.get(input.name.as_str()) == Some(&entry.job.as_str())
+                                && stability::probe(&path).is_some()
+                            {
+                                let claim = Claim {
+                                    id: new_id.clone(),
+                                    retry_of: entry.job.clone(),
+                                    record: input.clone(),
+                                };
+                                folder.claims.insert(input.name.clone(), claim);
+                                kept.insert(input.name.as_str());
+                            }
+                        }
+                    }
                     // Still the same file: same content and not written again since.
                     let left: Vec<(PathBuf, String)> = entry
                         .inputs
                         .iter()
+                        .filter(|i| !kept.contains(i.name.as_str()))
                         .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
                         .filter(|i| {
                             let path = folder.input_dir.join(&i.name);
@@ -1973,6 +2702,7 @@ impl Runtime {
                     let gone: Vec<PathBuf> = entry
                         .inputs
                         .iter()
+                        .filter(|_| entry.retried.is_none())
                         .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
                         .map(|i| folder.input_dir.join(&i.name))
                         .filter(|path| stability::probe(path).is_none())
@@ -2033,19 +2763,7 @@ impl Runtime {
                     }
                     // The actions the journal does not list as done.
                     if entry.actions_planned.is_some() && !wait {
-                        let base = match &entry.action_base {
-                            Some(base) => PathBuf::from(base),
-                            None if entry.state == JobState::Error => folder.error_dir.clone(),
-                            None => folder.output_dir.clone(),
-                        };
-                        let files: Vec<PathBuf> =
-                            entry.action_files.iter().map(PathBuf::from).collect();
-                        let names = if entry.action_names.len() == files.len() {
-                            entry.action_names.clone()
-                        } else {
-                            Vec::new()
-                        };
-                        let subject = Subject { base, files, names };
+                        let subject = folder.subject_of(&entry);
                         self.begin_actions(name, entry, subject, log);
                     }
                 }
@@ -2068,6 +2786,7 @@ impl Runtime {
             return;
         };
         job.id.clone_from(&entry.job);
+        job.retry_of.clone_from(&entry.retry_of);
         job.now = entry.now;
         job.attempt = entry.attempt;
         if entry.state == JobState::Running
@@ -2280,4 +2999,149 @@ fn exit_code(outcome: Outcome) -> Option<i32> {
 
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Completes a retry that a stop interrupted: the files of `entry` still in the error folder
+/// follow those already back in the input folder. When a move fails, the inputs go back to
+/// the error folder instead, so the job is never taken in part.
+fn finish_retry(input_dir: &Path, error_dir: &Path, entry: &Entry) -> io::Result<()> {
+    let place = |name: &str| {
+        entry
+            .error_files
+            .iter()
+            .find(|f| f.name == name)
+            .map_or_else(|| name.to_owned(), |f| f.to.clone())
+    };
+    let names: BTreeSet<&str> = entry.inputs.iter().map(|i| i.name.as_str()).collect();
+    let extras = entry
+        .error_files
+        .iter()
+        .filter(|f| !names.contains(f.name.as_str()))
+        .map(|f| (f.to.clone(), f.name.clone()));
+    let inputs = entry
+        .inputs
+        .iter()
+        .map(|i| (place(&i.name), i.name.clone()));
+    let moves: Vec<(PathBuf, PathBuf)> = extras
+        .chain(inputs)
+        .map(|(from, to)| (error_dir.join(from), input_dir.join(to)))
+        .filter(|(from, to)| exec::exists(from) && !exec::exists(to))
+        .collect();
+    let Err((e, _)) = move_all(&moves) else {
+        return Ok(());
+    };
+    let back: Vec<(PathBuf, PathBuf)> = entry
+        .inputs
+        .iter()
+        .map(|i| (input_dir.join(&i.name), error_dir.join(place(&i.name))))
+        .filter(|(from, to)| exec::exists(from) && !exec::exists(to))
+        .collect();
+    // Undone moves are back already; what cannot move stays for discovery to judge.
+    let _ = move_all(&back);
+    Err(e)
+}
+
+/// Moves each `(from, to)` in order. When one fails, the moves made so far are undone in
+/// reverse; the error comes back with the files that could not be moved back.
+fn move_all(moves: &[(PathBuf, PathBuf)]) -> Result<(), (io::Error, Vec<(PathBuf, io::Error)>)> {
+    for (done, (from, to)) in moves.iter().enumerate() {
+        if let Err(e) = exec::move_file(from, to) {
+            let stuck = moves[..done]
+                .iter()
+                .rev()
+                .filter_map(|(from, to)| exec::move_file(to, from).err().map(|e| (to.clone(), e)))
+                .collect();
+            return Err((e, stuck));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(job: &str, state: &str, at: &str) -> Entry {
+        serde_json::from_value(serde_json::json!({
+            "seq": 0, "at": at, "job": job, "state": state, "attempt": 0,
+            "inputs": [], "now": 0, "template": "t",
+        }))
+        .expect("entry")
+    }
+
+    /// Later lines in the same end state (action results) keep the time of the end.
+    #[test]
+    fn counts_use_the_time_a_job_ended() {
+        let entries = [
+            line("a", "running", "2026-01-01T00:00:00Z"),
+            line("a", "done", "2026-01-01T00:01:00Z"),
+            line("a", "done", "2026-01-03T00:00:00Z"),
+            line("b", "error", "2026-01-01T00:02:00Z"),
+            line("b", "waiting", "2026-01-02T00:00:00Z"),
+            line("b", "error", "2026-01-02T00:05:00Z"),
+            line("c", "running", "2026-01-03T00:00:00Z"),
+        ];
+        let mut ended = ended_at(&entries);
+        ended.sort_unstable();
+        let at = |t| parse_utc(t).expect("time");
+        assert_eq!(
+            ended,
+            vec![
+                (at("2026-01-01T00:01:00Z"), false),
+                (at("2026-01-02T00:05:00Z"), true)
+            ]
+        );
+    }
+
+    /// A move that fails puts the earlier ones back.
+    #[test]
+    fn a_failed_move_undoes_the_earlier_ones() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (errors, input) = (dir.path().join("e"), dir.path().join("in"));
+        fs::create_dir_all(&errors).expect("errors");
+        fs::create_dir_all(&input).expect("input");
+        fs::write(errors.join("a.pdf"), b"a").expect("a");
+        fs::write(errors.join("b.pdf"), b"b").expect("b");
+        let moves = [
+            (errors.join("a.pdf"), input.join("a.pdf")),
+            (errors.join("b.pdf"), input.join("b.pdf")),
+            (errors.join("gone.pdf"), input.join("gone.pdf")),
+        ];
+        let (_, stuck) = move_all(&moves).expect_err("fails");
+        assert!(stuck.is_empty());
+        assert!(errors.join("a.pdf").exists() && errors.join("b.pdf").exists());
+        assert_eq!(fs::read_dir(&input).expect("input").count(), 0);
+        move_all(&moves[..2]).expect("moves");
+        assert!(input.join("b.pdf").exists());
+    }
+
+    /// A retry that a stop interrupted brings the rest of the job back after the restart.
+    #[test]
+    fn an_interrupted_retry_finishes_its_moves() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (errors, input) = (dir.path().join("e"), dir.path().join("in"));
+        fs::create_dir_all(&errors).expect("errors");
+        fs::create_dir_all(&input).expect("input");
+        fs::write(input.join("a.pdf"), b"a").expect("a");
+        fs::write(errors.join("b-2.pdf"), b"b").expect("b");
+        fs::write(errors.join("b.xml"), b"s").expect("sidecar");
+        let mut entry = line("j", "error", "2026-01-01T00:00:00Z");
+        for name in ["a.pdf", "b.pdf"] {
+            entry.inputs.push(InputRecord {
+                name: name.to_owned(),
+                size: 1,
+                mtime_ns: 0,
+                sha256: String::new(),
+            });
+        }
+        let moved = |name: &str, to: &str| MovedFile {
+            name: name.to_owned(),
+            to: to.to_owned(),
+        };
+        entry.error_files = vec![moved("b.pdf", "b-2.pdf"), moved("b.xml", "b.xml")];
+        finish_retry(&input, &errors, &entry).expect("finishes");
+        assert!(input.join("a.pdf").exists() && input.join("b.pdf").exists());
+        assert!(input.join("b.xml").exists());
+        assert_eq!(fs::read_dir(&errors).expect("errors").count(), 0);
+    }
 }

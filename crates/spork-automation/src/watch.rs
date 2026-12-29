@@ -57,6 +57,12 @@ impl Watcher {
         due
     }
 
+    /// Whether the system gives events for the folder; without them only polling finds files.
+    #[must_use]
+    pub fn uses_events(&self) -> bool {
+        self.events.is_some()
+    }
+
     /// Whether an event came since the last call.
     #[must_use]
     pub fn take_dirty(&self) -> bool {

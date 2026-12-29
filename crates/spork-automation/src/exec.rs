@@ -507,7 +507,9 @@ fn numbered_name(name: &str, n: u32) -> String {
     }
 }
 
-fn exists(path: &Path) -> bool {
+/// Whether something is at `path`, also a broken link.
+#[must_use]
+pub fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
