@@ -1441,11 +1441,12 @@ impl Runtime {
         self.run_later(at);
         let names: Vec<String> = self.folders.keys().cloned().collect();
         for name in &names {
+            // Jobs the journal already holds go on during a pause; new inputs wait.
+            self.release(name, at);
             if self.folders.get(name).is_some_and(|f| f.paused) {
                 continue;
             }
             self.look(name, at);
-            self.release(name, at);
             self.follow(name, at);
         }
         self.dispatch();

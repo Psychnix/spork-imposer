@@ -816,3 +816,21 @@ fn a_restart_after_a_retry_keeps_its_inputs() {
     assert_eq!(new.retry_of.as_deref(), Some(first.as_str()));
     service.stop();
 }
+
+/// `test_file` leaves out the data source of another input, as discovery does.
+#[test]
+fn a_test_run_names_a_data_source() {
+    let site = Site::new();
+    let extra = "filter = { glob = ['*'] }\ndata = { pattern = 'shared.csv' }";
+    let service = site.start(&site.toml("", &site.folder("a", NUP, extra)));
+    service.pause("a").expect("pause");
+    let input = site.dir("a", "in");
+    write_in(&input, "x.pdf", b"not a PDF");
+    write_in(&input, "shared.csv", b"a,b\n1,2\n");
+    let data = service
+        .test_file("a", &input.join("shared.csv"))
+        .expect("test");
+    assert!(!data.candidate, "{data:?}");
+    assert_eq!(data.reasons, ["data-source"]);
+    service.stop();
+}

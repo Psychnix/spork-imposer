@@ -788,6 +788,11 @@ impl AutomationClient for Service {
         let mut reasons = Vec::new();
         if let Err(skip) = scan::classify(&input_dir, &path, folder) {
             reasons.push(skip_reason(&skip).to_owned());
+        } else if path.exists()
+            && scan::list_candidates(&input_dir, folder).is_ok_and(|c| !c.contains(&path))
+        {
+            // The data source of another input: discovery leaves it out.
+            reasons.push("data-source".to_owned());
         }
         match stability::probe(&path) {
             Some(probe) => {
