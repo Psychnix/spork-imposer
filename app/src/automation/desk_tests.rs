@@ -402,6 +402,7 @@ error_dir = "/hot/flyer/error"
 "#
         .to_owned(),
         hash: String::new(),
+        base_dir: None,
     };
     let folders = Folders::read(&text, Vec::new());
     assert_eq!(folders.dirs["flyer"].input, PathBuf::from("/hot/flyer/in"));
@@ -415,6 +416,7 @@ error_dir = "/hot/flyer/error"
         &ConfigText {
             toml: "schema_version = ".to_owned(),
             hash: String::new(),
+            base_dir: None,
         },
         Vec::new(),
     );
@@ -513,4 +515,26 @@ fn outputs_moved_by_a_post_action_are_found_at_their_new_place() {
             PathBuf::from("/archive/a-report.pdf")
         ]
     );
+}
+
+#[test]
+fn relative_folders_are_read_from_the_working_folder_of_the_service() {
+    let text = ConfigText {
+        toml: r#"schema_version = 1
+[[hotfolder]]
+name = "flyer"
+input_dir = "flyer/in"
+template = "template.flat-nup"
+output_dir = "/hot/flyer/out"
+done = "delete"
+error_dir = "flyer/error"
+"#
+        .to_owned(),
+        hash: String::new(),
+        base_dir: Some(PathBuf::from("/srv/hot")),
+    };
+    let dirs = &Folders::read(&text, Vec::new()).dirs["flyer"];
+    assert_eq!(dirs.input, PathBuf::from("/srv/hot/flyer/in"));
+    assert_eq!(dirs.output, PathBuf::from("/hot/flyer/out"));
+    assert_eq!(dirs.error, PathBuf::from("/srv/hot/flyer/error"));
 }

@@ -222,6 +222,9 @@ pub struct ConfigText {
     pub toml: String,
     /// Its SHA-256, the `base_hash` of `save_config`.
     pub hash: String,
+    /// The working folder of the service, against which it resolves relative folder paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_dir: Option<PathBuf>,
 }
 
 /// Answer of `save_config`.
@@ -759,7 +762,11 @@ impl AutomationClient for Service {
         let toml =
             fs::read_to_string(&self.options.config_path).map_err(|e| ControlError::io(&e))?;
         let hash = text_hash(&toml);
-        Ok(ConfigText { toml, hash })
+        Ok(ConfigText {
+            toml,
+            hash,
+            base_dir: std::env::current_dir().ok(),
+        })
     }
 
     fn validate_config(&self, toml: &str) -> Result<Vec<Finding>, ControlError> {

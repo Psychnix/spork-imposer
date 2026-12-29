@@ -325,6 +325,11 @@ impl Folders {
     /// Reads the folders out of the configuration text.
     #[must_use]
     pub fn read(text: &ConfigText, findings: Vec<Finding>) -> Self {
+        // The service resolves relative folders against its own working folder, not the app's.
+        let place = |dir: PathBuf| match &text.base_dir {
+            Some(base) if dir.is_relative() => base.join(dir),
+            _ => dir,
+        };
         match config::parse(&text.toml) {
             Ok(config) => Self {
                 dirs: config
@@ -334,9 +339,9 @@ impl Folders {
                         (
                             h.name,
                             Dirs {
-                                input: h.input_dir,
-                                output: h.output_dir,
-                                error: h.error_dir,
+                                input: place(h.input_dir),
+                                output: place(h.output_dir),
+                                error: place(h.error_dir),
                             },
                         )
                     })

@@ -369,6 +369,7 @@ impl AutomationClient for Board {
         Ok(ConfigText {
             toml: self.toml.lock().unwrap().clone(),
             hash: "hash".to_owned(),
+            base_dir: None,
         })
     }
     fn validate_config(&self, _: &str) -> Result<Vec<Finding>, ControlError> {
