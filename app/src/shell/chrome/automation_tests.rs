@@ -358,4 +358,28 @@ error_dir = "/hot/flyer/error"
         h.get_by_label("moved.pdf");
         h.get_by_label("post action failed");
     }
+
+    #[test]
+    fn f5_reads_the_queue_again_while_a_row_has_the_keyboard_focus() {
+        let (board, _script, mut h) = opened();
+        h.get_by_label("new.pdf").click();
+        h.run_steps(3);
+        // The pointer leaves the window; the chosen row keeps the focus.
+        h.event(egui::Event::PointerGone);
+        h.run_steps(3);
+        let before = board
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with("list_jobs"))
+            .count();
+        h.key_press(egui::Key::F5);
+        settle(&mut h, |_| {
+            board
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with("list_jobs"))
+                .count()
+                > before
+        });
+    }
 }

@@ -286,6 +286,15 @@ pub fn note(ui: &mut Ui, t: &Tokens, text: &str) {
 /// `true` when `F5` was pressed while the pointer or the focus is in `ui`.
 #[must_use]
 pub fn reload_pressed(ui: &Ui) -> bool {
-    let hovered = ui.ui_contains_pointer();
-    hovered && ui.input(|i| i.key_pressed(Key::F5))
+    if !ui.input(|i| i.key_pressed(Key::F5)) {
+        return false;
+    }
+    // The focused widget as it was drawn in the last frame: a table row of this panel keeps
+    // the focus while the pointer is elsewhere.
+    let focused = ui
+        .ctx()
+        .memory(egui::Memory::focused)
+        .and_then(|id| ui.ctx().read_response(id))
+        .is_some_and(|r| r.layer_id == ui.layer_id() && ui.max_rect().intersects(r.rect));
+    focused || ui.ui_contains_pointer()
 }
