@@ -1643,6 +1643,13 @@ const AUTOMATION: &[Node] = &[
         SERVICE,
     ),
     e(
+        "automation.run_in_app",
+        "Im Programm ausführen",
+        "Run in the app",
+        "",
+        ALWAYS,
+    ),
+    e(
         "automation.queue",
         "Warteschlange & Protokoll",
         "Queue & log",
