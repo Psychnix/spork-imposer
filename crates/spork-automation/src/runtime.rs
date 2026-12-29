@@ -1256,6 +1256,7 @@ impl Runtime {
         if self.action_runs.contains_key(id) || entry.actions_wait {
             return Err(not_allowed("its error actions have not ended".to_owned()));
         }
+        let at = format_utc(self.options.clock.now_unix());
         let folder = self.folder_mut(hotfolder)?;
         let _placing = exec::placing();
         let (inputs, extras) = retry_files(folder, &entry)?;
@@ -1274,21 +1275,50 @@ impl Runtime {
             }
         }
         let new_id = new_job_id();
+        // Journaled first: a restart before the new job is made keeps the inputs in the
+        // input folder for it, instead of finishing an error move.
+        let mut handed = entry.clone();
+        handed.retried = Some(new_id.clone());
+        handed.at = at;
+        folder
+            .journal
+            .append(handed.clone())
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+        let moved = Self::put_back(folder, id, &new_id, &entry, &inputs, &extras);
+        if moved.is_err() {
+            // Nothing for a new job: the files stay where a later retry finds them.
+            handed.retried = None;
+            if let Err(e) = folder.journal.append(handed) {
+                folder.note("journal", &e);
+            }
+        }
+        moved.map(|()| new_id)
+    }
+
+    /// Moves the files of a failed job back into the input folder and claims its inputs.
+    fn put_back(
+        folder: &mut Folder,
+        id: &str,
+        new_id: &str,
+        entry: &Entry,
+        inputs: &[Back],
+        extras: &[Back],
+    ) -> Result<(), ControlError> {
         // Sidecars and the data source first: the inputs must not be found without them. A
         // data source already in the input folder stays.
-        for (from, name) in &extras {
+        for (from, name) in extras {
             let to = folder.input_dir.join(name);
             if !exec::exists(&to) {
                 exec::move_file(from, &to)
                     .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
             }
         }
-        for (from, name) in &inputs {
+        for (from, name) in inputs {
             let Some(record) = entry.inputs.iter().find(|i| &i.name == name) else {
                 continue;
             };
             let claim = Claim {
-                id: new_id.clone(),
+                id: new_id.to_owned(),
                 retry_of: id.to_owned(),
                 record: record.clone(),
             };
@@ -1298,7 +1328,7 @@ impl Runtime {
                 return Err(ControlError::new(ErrorCode::Io, e.to_string()));
             }
         }
-        Ok(new_id)
+        Ok(())
     }
 
     fn retry_actions(&mut self, hotfolder: &str, id: &str) -> Result<(), ControlError> {
@@ -1501,6 +1531,7 @@ impl Runtime {
             params_cut: Vec::new(),
             retry_of: job.retry_of.clone(),
             error_files: Vec::new(),
+            retried: None,
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
@@ -2570,10 +2601,29 @@ impl Runtime {
                         folder.done += 1;
                         folder.done_dir()
                     };
+                    // Inputs that `retry` put back wait for their new job, under its id.
+                    let mut kept = BTreeSet::new();
+                    if let Some(new_id) = &entry.retried {
+                        for input in &entry.inputs {
+                            let path = folder.input_dir.join(&input.name);
+                            if newest.get(input.name.as_str()) == Some(&entry.job.as_str())
+                                && stability::probe(&path).is_some()
+                            {
+                                let claim = Claim {
+                                    id: new_id.clone(),
+                                    retry_of: entry.job.clone(),
+                                    record: input.clone(),
+                                };
+                                folder.claims.insert(input.name.clone(), claim);
+                                kept.insert(input.name.as_str());
+                            }
+                        }
+                    }
                     // Still the same file: same content and not written again since.
                     let left: Vec<(PathBuf, String)> = entry
                         .inputs
                         .iter()
+                        .filter(|i| !kept.contains(i.name.as_str()))
                         .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
                         .filter(|i| {
                             let path = folder.input_dir.join(&i.name);
@@ -2590,6 +2640,7 @@ impl Runtime {
                     let gone: Vec<PathBuf> = entry
                         .inputs
                         .iter()
+                        .filter(|_| entry.retried.is_none())
                         .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
                         .map(|i| folder.input_dir.join(&i.name))
                         .filter(|path| stability::probe(path).is_none())

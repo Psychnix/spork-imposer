@@ -775,15 +775,44 @@ fn an_interrupted_action_retry_runs_again() {
 #[test]
 fn a_replaced_retry_input_is_another_delivery() {
     let site = Site::new();
-    let service = site.start(&site.toml("", &site.folder("a", NUP, "max_file_mb = 1")));
+    let service = site.start(&site.toml("", &site.folder("a", NUP, "")));
     let input = site.dir("a", "in");
-    write_in(&input, "big.pdf", &vec![b'x'; 1_500_000]);
+    // Not rejected at once: the restored file waits for stability, so the replacement wins.
+    write_in(&input, "x.pdf", b"not a PDF");
     let first = site.wait_state("a", JobState::Error, 1)[0].job.clone();
     let again = service.retry("a", &first).expect("retry");
-    fs::write(input.join("big.pdf"), b"another file").expect("replace");
+    fs::write(input.join("x.pdf"), b"another file, not a PDF either").expect("replace");
     let jobs = site.wait_state("a", JobState::Error, 2);
     let new = jobs.iter().find(|e| e.job != first).expect("new job");
     assert_ne!(new.job, again, "{new:?}");
     assert_eq!(new.retry_of, None, "{new:?}");
+    service.stop();
+}
+
+/// A restart between `retry` and the new job keeps the restored inputs in the input folder:
+/// the job is made afterwards, under the announced id.
+#[test]
+fn a_restart_after_a_retry_keeps_its_inputs() {
+    let site = Site::new();
+    let toml = site.toml("", &site.folder("a", NUP, ""));
+    let service = site.start(&toml);
+    let input = site.dir("a", "in");
+    write_in(&input, "x.pdf", b"not a PDF");
+    let first = site.wait_state("a", JobState::Error, 1)[0].job.clone();
+    service.pause("a").expect("pause");
+    let again = service.retry("a", &first).expect("retry");
+    let hash = service.get_config().expect("config").hash;
+    service
+        .save_config(&format!("{toml}# saved again\n"), &hash)
+        .expect("save");
+    wait_for("the announced job", || {
+        site.jobs("a").iter().any(|e| e.job == again)
+    });
+    let new = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.job == again)
+        .expect("new job");
+    assert_eq!(new.retry_of.as_deref(), Some(first.as_str()));
     service.stop();
 }

@@ -147,6 +147,10 @@ pub struct Entry {
     /// set with `Error`. A name already taken there gets a number (`retry` takes them back).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub error_files: Vec<MovedFile>,
+    /// `retry` put the inputs of this failed job back: the id their new job gets. A restart
+    /// keeps them in the input folder for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retried: Option<String>,
 }
 
 /// A file moved out of the input folder.
