@@ -769,3 +769,21 @@ fn an_interrupted_action_retry_runs_again() {
     wait_for("the action running again", || runs() == 2);
     service.stop();
 }
+
+/// A file that replaces a restored input before it is stable is another delivery: its job
+/// gets its own id and no `retry_of`.
+#[test]
+fn a_replaced_retry_input_is_another_delivery() {
+    let site = Site::new();
+    let service = site.start(&site.toml("", &site.folder("a", NUP, "max_file_mb = 1")));
+    let input = site.dir("a", "in");
+    write_in(&input, "big.pdf", &vec![b'x'; 1_500_000]);
+    let first = site.wait_state("a", JobState::Error, 1)[0].job.clone();
+    let again = service.retry("a", &first).expect("retry");
+    fs::write(input.join("big.pdf"), b"another file").expect("replace");
+    let jobs = site.wait_state("a", JobState::Error, 2);
+    let new = jobs.iter().find(|e| e.job != first).expect("new job");
+    assert_ne!(new.job, again, "{new:?}");
+    assert_eq!(new.retry_of, None, "{new:?}");
+    service.stop();
+}

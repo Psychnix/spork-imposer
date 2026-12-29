@@ -424,9 +424,31 @@ struct Folder {
     unreachable: bool,
     /// When jobs ended in the last 24 hours (Unix seconds) and whether they failed.
     recent: VecDeque<(i64, bool)>,
-    /// Inputs that `retry` put back, by file name: the id of the job they make and the job
-    /// they come from.
-    claims: BTreeMap<String, (String, String)>,
+    /// Inputs that `retry` put back, by file name.
+    claims: BTreeMap<String, Claim>,
+}
+
+/// An input that `retry` put back.
+#[derive(Clone, Debug)]
+struct Claim {
+    /// The id of the job it makes.
+    id: String,
+    /// The job it comes from.
+    retry_of: String,
+    /// What the file was: another file of the same name does not take the claim.
+    record: InputRecord,
+}
+
+impl Claim {
+    /// Whether an input is the file that was put back: the same content, or, where one side
+    /// was never read (a rejected input), the same size.
+    fn holds(&self, input: &InputRecord) -> bool {
+        if self.record.sha256.is_empty() || input.sha256.is_empty() {
+            self.record.size == input.size
+        } else {
+            self.record.sha256 == input.sha256
+        }
+    }
 }
 
 impl Folder {
@@ -1262,9 +1284,15 @@ impl Runtime {
             }
         }
         for (from, name) in &inputs {
-            folder
-                .claims
-                .insert(name.clone(), (new_id.clone(), id.to_owned()));
+            let Some(record) = entry.inputs.iter().find(|i| &i.name == name) else {
+                continue;
+            };
+            let claim = Claim {
+                id: new_id.clone(),
+                retry_of: id.to_owned(),
+                record: record.clone(),
+            };
+            folder.claims.insert(name.clone(), claim);
             if let Err(e) = exec::move_file(from, &folder.input_dir.join(name)) {
                 folder.claims.remove(name);
                 return Err(ControlError::new(ErrorCode::Io, e.to_string()));
@@ -1560,6 +1588,8 @@ impl Runtime {
             }
             match folder.tracker.observe(&path, probe, at) {
                 Verdict::Gone => {
+                    // A file of the same name that comes later is another delivery.
+                    folder.claims.remove(&file_name(&path));
                     folder.pending.remove(&path);
                     folder.batcher.remove(&path);
                     continue;
@@ -1628,7 +1658,7 @@ impl Runtime {
                     // id the retry announced.
                     let key = group_key(&name, &folder.config.mode).map(|key| {
                         match folder.claims.get(&name) {
-                            Some((id, _)) => format!("{key}\n{id}"),
+                            Some(claim) => format!("{key}\n{}", claim.id),
                             None => key,
                         }
                     });
@@ -1694,13 +1724,13 @@ impl Runtime {
         let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
             return;
         };
-        let claimed: Vec<(String, String)> = job
+        let claimed: Vec<Claim> = job
             .inputs
             .iter()
-            .filter_map(|i| folder.claims.remove(&i.name))
+            .filter_map(|i| folder.claims.remove(&i.name).filter(|c| c.holds(i)))
             .collect();
-        let ids: BTreeSet<&String> = claimed.iter().map(|(id, _)| id).collect();
-        let retried: BTreeSet<&String> = claimed.iter().map(|(_, of)| of).collect();
+        let ids: BTreeSet<&String> = claimed.iter().map(|c| &c.id).collect();
+        let retried: BTreeSet<&String> = claimed.iter().map(|c| &c.retry_of).collect();
         if let [of] = retried.into_iter().collect::<Vec<_>>()[..] {
             job.retry_of = Some(of.clone());
         }
@@ -1709,7 +1739,7 @@ impl Runtime {
         // jobs share one.
         if let [id] = ids.into_iter().collect::<Vec<_>>()[..]
             && claimed.len() == job.inputs.len()
-            && !folder.claims.values().any(|(other, _)| other == id)
+            && !folder.claims.values().any(|c| &c.id == id)
             && !self.jobs.contains_key(id)
         {
             job.id = id.clone();
