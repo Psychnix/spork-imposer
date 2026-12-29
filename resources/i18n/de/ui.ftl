@@ -170,6 +170,7 @@ ui-hotfolder-open-input = Eingangsordner öffnen
 ui-hotfolder-read-failed = Der Dienst gab keine Antwort: { $error }
 ui-hotfolder-loading = Wird geladen …
 ui-queue-empty = Keine wartenden oder laufenden Aufträge
+ui-queue-more = Es warten mehr Aufträge; gezeigt werden die neuesten { $count }.
 ui-queue-cancel = Abbrechen
 ui-queue-cancel-ask = Den Auftrag im Hotfolder „{ $hotfolder }“ abbrechen?
 ui-queue-cancel-yes = Auftrag abbrechen

@@ -215,8 +215,15 @@ fn newest_first(a: &JobSummary, b: &JobSummary) -> std::cmp::Ordering {
 }
 
 /// Takes a new line of a job into `rows`: it replaces the job's row and stays when `keep`
-/// says so, at its place in the order.
+/// says so, at its place in the order. A line older than the row shown (a lower running number
+/// of the same journal) changes nothing: it was read before the list.
 fn take_line(rows: &mut Vec<JobSummary>, hotfolder: &str, entry: &Entry, keep: bool) {
+    if rows
+        .iter()
+        .any(|r| r.hotfolder == hotfolder && r.entry.job == entry.job && r.entry.seq > entry.seq)
+    {
+        return;
+    }
     rows.retain(|r| !(r.hotfolder == hotfolder && r.entry.job == entry.job));
     if keep {
         let row = JobSummary {
@@ -229,6 +236,36 @@ fn take_line(rows: &mut Vec<JobSummary>, hotfolder: &str, entry: &Entry, keep: b
         rows.insert(at, row);
     }
 }
+
+/// All waiting and running jobs, page by page (at most [`QUEUE_PAGES`] pages), newest first;
+/// `true` when there were still more.
+///
+/// # Errors
+/// What the client answers.
+pub fn read_queue(
+    client: &dyn AutomationClient,
+    names: &[String],
+) -> Result<(Vec<JobSummary>, bool), ControlError> {
+    let query = JobQuery {
+        states: vec![JobState::Waiting, JobState::Running],
+        limit: MAX_LIST,
+        ..JobQuery::default()
+    };
+    let mut jobs: Vec<JobSummary> = Vec::new();
+    for _ in 0..QUEUE_PAGES {
+        let (page, more) = next_page(client, &query, &jobs, names)?;
+        jobs.extend(page);
+        if !more {
+            jobs.sort_by(newest_first);
+            return Ok((jobs, false));
+        }
+    }
+    jobs.sort_by(newest_first);
+    Ok((jobs, true))
+}
+
+/// The most pages of the queue read at once.
+pub const QUEUE_PAGES: usize = 20;
 
 /// The next page of the log after `shown` (spec 12.4: pages of [`MAX_LIST`] jobs). With a hot
 /// folder in the filter its journal is read from below the smallest running number shown. For
@@ -458,6 +495,8 @@ pub struct Desk {
     pub folders: Option<Folders>,
     /// The waiting and running jobs, once read; the newest first.
     pub queue: Option<Vec<JobSummary>>,
+    /// The queue holds more jobs than were read ([`QUEUE_PAGES`] pages).
+    pub queue_more: bool,
     /// The pages of the log.
     pub log: Log,
     /// A page of the log is on its way.
@@ -475,10 +514,20 @@ pub struct Desk {
 impl Desk {
     /// Takes a journal line that a notification brought.
     pub fn take(&mut self, hotfolder: &str, entry: &Entry) {
+        self.take_queue(hotfolder, entry);
+        self.take_log(hotfolder, entry);
+    }
+
+    /// [`Desk::take`] for the queue only.
+    pub fn take_queue(&mut self, hotfolder: &str, entry: &Entry) {
         if let Some(queue) = &mut self.queue {
             let keep = matches!(entry.state, JobState::Waiting | JobState::Running);
             take_line(queue, hotfolder, entry, keep);
         }
+    }
+
+    /// [`Desk::take`] for the log only.
+    pub fn take_log(&mut self, hotfolder: &str, entry: &Entry) {
         if self.log.loaded {
             let keep = self
                 .log

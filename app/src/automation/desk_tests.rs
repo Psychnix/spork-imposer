@@ -395,3 +395,73 @@ error_dir = "/hot/flyer/error"
     assert!(unreadable.broken());
     assert_eq!(unreadable.findings[0].code, "E_HF_CONFIG_SYNTAX");
 }
+
+#[test]
+fn a_line_older_than_the_shown_one_changes_nothing() {
+    let mut desk = Desk {
+        queue: Some(vec![row(
+            "a",
+            line(
+                7,
+                "2026-12-29T11:00:00Z",
+                "j",
+                JobState::Running,
+                &["a.pdf"],
+            ),
+        )]),
+        ..Desk::default()
+    };
+    desk.take(
+        "a",
+        &line(
+            6,
+            "2026-12-29T10:59:00Z",
+            "j",
+            JobState::Waiting,
+            &["a.pdf"],
+        ),
+    );
+    let queue = desk.queue.as_ref().unwrap();
+    assert_eq!(queue[0].entry.seq, 7, "the list was read after that line");
+    assert_eq!(queue[0].entry.state, JobState::Running);
+}
+
+#[test]
+fn the_queue_reads_every_page_of_the_waiting_and_running_jobs() {
+    let board = Board::default();
+    {
+        let mut rows = board.rows.lock().unwrap();
+        for seq in 1..=600_u64 {
+            let at = format!("2026-12-29T{:02}:{:02}:00Z", seq / 60, seq % 60);
+            rows.push(row(
+                "a",
+                line(seq, &at, &format!("a{seq}"), JobState::Waiting, &["x.pdf"]),
+            ));
+        }
+        for seq in 1..=100_u64 {
+            let at = format!("2026-12-29T{:02}:{:02}:30Z", seq / 60, seq % 60);
+            rows.push(row(
+                "b",
+                line(seq, &at, &format!("b{seq}"), JobState::Running, &["y.pdf"]),
+            ));
+        }
+        rows.push(row(
+            "b",
+            line(
+                101,
+                "2026-12-29T11:00:00Z",
+                "done",
+                JobState::Done,
+                &["z.pdf"],
+            ),
+        ));
+    }
+    let (queue, more) = read_queue(&board, &names(&["a", "b"])).unwrap();
+    assert!(!more);
+    assert_eq!(
+        queue.len(),
+        700,
+        "every waiting and running job, no finished one"
+    );
+    assert!(queue.windows(2).all(|w| w[0].entry.at >= w[1].entry.at));
+}

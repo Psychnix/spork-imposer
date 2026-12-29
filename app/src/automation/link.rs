@@ -22,7 +22,7 @@ use egui::Context;
 use jiff::Timestamp;
 use spork_automation::config::CONFIG_SCHEMA_VERSION;
 use spork_automation::control::{
-    AutomationClient, ControlError, JobDetail, JobList, JobSummary, Notification, Status,
+    AutomationClient, ControlError, JobDetail, JobSummary, Notification, Status,
 };
 use spork_automation::ipc::Address;
 use spork_automation::runtime::FolderState;
@@ -193,7 +193,7 @@ pub enum Kind {
 /// An answer to a question of the panels.
 enum Answer {
     Config(Result<Folders, ControlError>),
-    Queue(Result<JobList, ControlError>),
+    Queue(Result<(Vec<JobSummary>, bool), ControlError>),
     Log {
         ticket: u64,
         filter: Filter,
@@ -258,6 +258,9 @@ pub struct Link {
     failures: BTreeMap<Kind, String>,
     /// The number of the latest page of the log asked for: older answers are dropped.
     log_ticket: u64,
+    /// The job notifications that came while the queue or the log was read: they are taken
+    /// again into the list that answers, which may have been read before them.
+    held: Vec<(String, spork_automation::journal::Entry)>,
     /// The number of the latest details asked for.
     job_ticket: u64,
 }
@@ -302,6 +305,7 @@ impl Link {
             failures: BTreeMap::new(),
             log_ticket: 0,
             job_ticket: 0,
+            held: Vec::new(),
         }
     }
 
@@ -474,6 +478,7 @@ impl Link {
         self.pending.clear();
         self.again.clear();
         self.failures.clear();
+        self.held.clear();
     }
 
     /// Takes a notification of the connection in use.
@@ -490,6 +495,9 @@ impl Link {
                 }
             }
             Notification::JobChanged { hotfolder, entry } => {
+                if self.pending.contains(&Kind::Queue) || self.pending.contains(&Kind::Log) {
+                    self.held.push((hotfolder.clone(), (*entry).clone()));
+                }
                 self.desk.take(&hotfolder, &entry);
                 if self.desk.shows(&hotfolder, &entry.job) {
                     self.ask(
@@ -526,9 +534,13 @@ impl Link {
                 }
             },
             Answer::Queue(result) => match result {
-                Ok(list) => {
+                Ok((jobs, more)) => {
                     self.failures.remove(&Kind::Queue);
-                    self.desk.queue = Some(list.jobs);
+                    self.desk.queue = Some(jobs);
+                    self.desk.queue_more = more;
+                    for (hotfolder, entry) in &self.held {
+                        self.desk.take_queue(hotfolder, entry);
+                    }
                 }
                 Err(e) => {
                     self.failures.insert(Kind::Queue, e.to_string());
@@ -560,6 +572,9 @@ impl Link {
                         }
                         log.more = more;
                         log.loaded = true;
+                        for (hotfolder, entry) in &self.held {
+                            self.desk.take_log(hotfolder, entry);
+                        }
                     }
                     Err(e) => {
                         self.failures.insert(Kind::Log, e.to_string());
@@ -597,6 +612,9 @@ impl Link {
             Answer::Acted(act, result) => {
                 events.push(Event::Acted(act, result.map_err(|e| e.to_string())));
             }
+        }
+        if !self.pending.contains(&Kind::Queue) && !self.pending.contains(&Kind::Log) {
+            self.held.clear();
         }
         if let Some(kind) = kind
             && self.again.remove(&kind)
@@ -646,16 +664,7 @@ impl Link {
                     Ok(Folders::read(&text, findings))
                 }))
             }),
-            Ask::Queue => Box::new(move || {
-                Answer::Queue(client.list_jobs(&spork_automation::control::JobQuery {
-                    states: vec![
-                        spork_automation::journal::JobState::Waiting,
-                        spork_automation::journal::JobState::Running,
-                    ],
-                    limit: spork_automation::control::MAX_LIST,
-                    ..spork_automation::control::JobQuery::default()
-                }))
-            }),
+            Ask::Queue => Box::new(move || Answer::Queue(desk::read_queue(&*client, &names))),
             Ask::Log(filter) => {
                 self.log_ticket += 1;
                 self.pending.insert(Kind::Log);

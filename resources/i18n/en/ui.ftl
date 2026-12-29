@@ -170,6 +170,7 @@ ui-hotfolder-open-input = Open input folder
 ui-hotfolder-read-failed = The service gave no answer: { $error }
 ui-hotfolder-loading = Loading …
 ui-queue-empty = No waiting or running jobs
+ui-queue-more = More jobs are waiting; the newest { $count } are shown.
 ui-queue-cancel = Cancel
 ui-queue-cancel-ask = Cancel the job in the hot folder “{ $hotfolder }”?
 ui-queue-cancel-yes = Cancel job

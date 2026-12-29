@@ -414,6 +414,47 @@ error_dir = "/hot/a/error"
         assert!(!link.desk().stats_busy);
     }
 
+    #[test]
+    fn a_notification_during_the_first_read_is_taken_into_the_answer() {
+        let board = board();
+        let (script, mut link, ctx, now) = connected(&board);
+        board.hold();
+        link.ask(&ctx, Ask::Queue);
+        link.ask(&ctx, Ask::Log(Filter::default()));
+        // The service read its journals: j2 waits. Then j2 finishes before the answer arrives.
+        thread::sleep(Duration::from_millis(50));
+        let mut done = line(
+            3,
+            "2026-12-29T10:05:00Z",
+            "j2",
+            JobState::Done,
+            &["two.pdf"],
+        );
+        done.duration_ms = Some(10);
+        script.send(Notification::JobChanged {
+            hotfolder: "a".to_owned(),
+            entry: Box::new(done),
+        });
+        frames(&mut link, &ctx, now, true, |l| {
+            l.asking(Kind::Queue) && l.desk().queue.is_none()
+        });
+        thread::sleep(Duration::from_millis(50));
+        link.frame(&ctx, now, true);
+        board.release();
+        frames(&mut link, &ctx, now, true, |l| {
+            !l.asking(Kind::Queue) && !l.asking(Kind::Log)
+        });
+        assert_eq!(link.desk().queue.as_ref().unwrap().len(), 0, "j2 is done");
+        let j2 = link
+            .desk()
+            .log
+            .jobs
+            .iter()
+            .find(|r| r.entry.job == "j2")
+            .unwrap();
+        assert_eq!(j2.entry.state, JobState::Done);
+    }
+
     fn desk_stamp(at: Timestamp) -> String {
         crate::automation::desk::stamp(at)
     }

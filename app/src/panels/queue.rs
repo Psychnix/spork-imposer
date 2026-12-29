@@ -51,6 +51,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         common::note(ui, t, &texts.get("ui-queue-empty"));
         return;
     }
+    if link.desk().queue_more {
+        let shown = rows.len().to_string();
+        ui.label(RichText::new(texts.fmt("ui-queue-more", &[("count", &shown)])).color(t.warning));
+    }
     let id = Id::unique("hotfolder-queue");
     let local_id = id.with("local");
     let mut local: Local = ui.data(|d| d.get_temp(local_id)).unwrap_or_default();

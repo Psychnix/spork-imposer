@@ -264,6 +264,8 @@ pub struct Board {
     pub calls: Mutex<Vec<String>>,
     /// The error every action gives, if set.
     pub refuse: Mutex<Option<ControlError>>,
+    /// While set, `list_jobs` waits (see [`Board::hold`]).
+    pub held: (Mutex<bool>, Condvar),
 }
 
 impl Board {
@@ -281,6 +283,18 @@ impl Board {
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
     }
+
+    /// Makes `list_jobs` wait until [`Board::release`]: its answer is read before what comes
+    /// meanwhile.
+    pub fn hold(&self) {
+        *self.held.0.lock().unwrap() = true;
+    }
+
+    /// Lets `list_jobs` answer.
+    pub fn release(&self) {
+        *self.held.0.lock().unwrap() = false;
+        self.held.1.notify_all();
+    }
 }
 
 impl AutomationClient for Board {
@@ -294,10 +308,10 @@ impl AutomationClient for Board {
             query.before_seq,
             query.limit
         ));
-        let mut rows: Vec<JobSummary> = self
-            .rows
-            .lock()
-            .unwrap()
+        let snapshot: Vec<JobSummary> = self.rows.lock().unwrap().clone();
+        let (lock, wake) = &self.held;
+        drop(wake.wait_while(lock.lock().unwrap(), |held| *held).unwrap());
+        let mut rows: Vec<JobSummary> = snapshot
             .iter()
             .filter(|r| query.hotfolder.as_ref().is_none_or(|h| *h == r.hotfolder))
             .filter(|r| query.states.is_empty() || query.states.contains(&r.entry.state))
