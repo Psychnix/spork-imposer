@@ -3,6 +3,7 @@
 //! The hot folders in the shell (`hotfolder.md` 9.2, 9.3, 11.1, 12.1): the field of the status
 //! bar, the automation workspace without a job, "Im Programm ausführen" and stopping it.
 
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use spork_i18n::Lang;
 use super::tests::{harness, nothing, wide, workspace_toggled};
 use super::*;
 use crate::automation::Link;
+use crate::automation::control::Outcome;
 use crate::automation::link::Mode;
 use crate::automation::testing::Scripted;
 
@@ -108,4 +110,51 @@ fn without_a_service_the_panel_offers_to_run_the_hot_folders_in_the_app_and_stop
     }
     assert!(script.was_halted(), "the runtime in the app was halted");
     h.get_by_label("Hot folder: not connected");
+}
+
+#[test]
+fn stopping_the_service_gives_no_warning_when_its_notifications_end_before_the_stop_returns() {
+    let script = Arc::new(Scripted::new());
+    let ended = Arc::clone(&script);
+    let shell = nothing(Lang::En)
+        .with_automation(Link::new(Some(script.connect(Mode::Service, true)), None))
+        .with_service_control(Arc::new(move |_, op, _| {
+            // The service ends its notifications first; the stop command returns later.
+            ended.end();
+            thread::sleep(Duration::from_millis(300));
+            Outcome::Done(op)
+        }));
+    let mut h = harness(shell, wide());
+    settle(&mut h, |s| s.automation().live().is_some());
+
+    run(&mut h, "automation.service_stop");
+    settle(&mut h, |s| s.automation().live().is_none());
+    settle(&mut h, |s| !s.controlling());
+    assert_eq!(toasts(&h), ["Hot folders stopped".to_owned()]);
+}
+
+#[test]
+fn a_failed_stop_keeps_warning_when_the_link_is_lost_later() {
+    let script = Arc::new(Scripted::new());
+    let shell = nothing(Lang::En)
+        .with_automation(Link::new(Some(script.connect(Mode::Service, true)), None))
+        .with_service_control(Arc::new(|_, _, _| {
+            Outcome::Failed("access denied".to_owned())
+        }));
+    let mut h = harness(shell, wide());
+    settle(&mut h, |s| s.automation().live().is_some());
+
+    run(&mut h, "automation.service_stop");
+    settle(&mut h, |s| !s.controlling());
+    script.end();
+    settle(&mut h, |s| s.automation().live().is_none());
+    let texts = toasts(&h);
+    assert!(
+        texts.iter().any(|t| t.contains("access denied")),
+        "{texts:?}"
+    );
+    assert!(
+        texts.contains(&"The connection to the hot folder service was lost.".to_owned()),
+        "{texts:?}"
+    );
 }
