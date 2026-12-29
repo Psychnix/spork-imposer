@@ -743,6 +743,8 @@ pub fn body(
         PanelId::Recent => panels::recent::show(ui, env, out),
         PanelId::Examples => panels::examples::show(ui, env, out),
         PanelId::Hotfolders => panels::hotfolders::show(ui, env, out),
+        PanelId::Queue => panels::queue::show(ui, env, out),
+        PanelId::Log => panels::log::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }

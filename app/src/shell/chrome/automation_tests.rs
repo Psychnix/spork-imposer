@@ -81,7 +81,12 @@ fn without_a_service_the_panel_offers_to_run_the_hot_folders_in_the_app_and_stop
 
     run(&mut h, "automation.hotfolders");
     assert_eq!(h.state().workspace(), "automation");
-    h.get_by_label("No hot folder service connected");
+    // The panels Hotfolder, Warteschlange and Protokoll say so.
+    assert!(
+        h.query_all_by_label("No hot folder service connected")
+            .count()
+            >= 1
+    );
     h.get_by_label("Hot folder: not connected");
 
     h.get_by_label("Run in the app").click();
@@ -157,4 +162,140 @@ fn a_failed_stop_keeps_warning_when_the_link_is_lost_later() {
         texts.contains(&"The connection to the hot folder service was lost.".to_owned()),
         "{texts:?}"
     );
+}
+
+mod panels {
+    use spork_automation::journal::JobState;
+
+    use super::*;
+    use crate::automation::testing::{Board, line, row};
+
+    const CONFIG: &str = r#"schema_version = 1
+[[hotfolder]]
+name = "flyer"
+input_dir = "/hot/flyer/in"
+template = "template.flat-nup"
+output_dir = "/hot/flyer/out"
+done = "delete"
+error_dir = "/hot/flyer/error"
+"#;
+
+    /// The shell in the automation workspace, connected to a service in memory with a waiting
+    /// job and a failed one.
+    fn opened() -> (Arc<Board>, Scripted, Harness<'static, Shell>) {
+        let board = Board::default();
+        CONFIG.clone_into(&mut board.toml.lock().unwrap());
+        let mut failed = line(
+            1,
+            "2026-12-29T09:00:00Z",
+            "j1",
+            JobState::Error,
+            &["broken.pdf"],
+        );
+        failed.error = Some(spork_automation::journal::JobError {
+            code: "E_HF_ENCRYPTED".to_owned(),
+            args: BTreeMap::new(),
+        });
+        board.rows.lock().unwrap().extend([
+            row("flyer", failed),
+            row(
+                "flyer",
+                line(
+                    2,
+                    "2026-12-29T10:00:00Z",
+                    "j2",
+                    JobState::Waiting,
+                    &["new.pdf"],
+                ),
+            ),
+        ]);
+        let board = Arc::new(board);
+        let script = Scripted::new();
+        let client: Arc<dyn spork_automation::control::AutomationClient> = Arc::clone(&board) as _;
+        let shell = nothing(Lang::En).with_automation(Link::new(
+            Some(script.connect_to(Mode::User, true, client, &["flyer"])),
+            None,
+        ));
+        let mut h = harness(shell, wide());
+        settle(&mut h, |s| s.automation().live().is_some());
+        h.get_by_label("Hot folder: watching").click();
+        settle(&mut h, |s| {
+            s.automation().desk().queue.is_some() && s.automation().desk().folders.is_some()
+        });
+        (board, script, h)
+    }
+
+    #[test]
+    fn the_list_shows_the_hot_folders_and_pauses_the_chosen_one() {
+        let (board, _script, mut h) = opened();
+        h.get_by_label("Input folder");
+        h.get_by_label("/hot/flyer/in");
+        h.get_by_label("Choose a hot folder for its actions.");
+        // The name in the list, not the hot folder column of the queue.
+        h.get_by(|n| {
+            n.label().as_deref() == Some("flyer") && n.role() == egui::accesskit::Role::Button
+        })
+        .click();
+        h.run_steps(3);
+        h.get_by_label("Pause").click();
+        settle(&mut h, |_| board.calls().iter().any(|c| c == "pause flyer"));
+        settle(&mut h, |s| {
+            s.toasts()
+                .items()
+                .iter()
+                .any(|t| t.text == "Hot folder paused")
+        });
+    }
+
+    #[test]
+    fn the_queue_cancels_the_chosen_job_after_a_question() {
+        let (board, _script, mut h) = opened();
+        h.get_by_label("Progress");
+        h.get_by_label("new.pdf").click();
+        h.run_steps(3);
+        h.get_by_label("Cancel").click();
+        h.run_steps(3);
+        h.get_by_label("Cancel the job in the hot folder “flyer”?");
+        h.get_by_label("Cancel job").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c == "cancel flyer j2")
+        });
+    }
+
+    #[test]
+    fn delete_on_a_job_of_the_queue_asks_before_it_cancels() {
+        let (board, _script, mut h) = opened();
+        h.get_by_label("new.pdf").click();
+        h.run_steps(3);
+        h.key_press(egui::Key::Delete);
+        h.run_steps(3);
+        h.get_by_label("Keep it running").click();
+        h.run_steps(3);
+        assert!(
+            h.query_by_label("Cancel job").is_none(),
+            "the question is gone"
+        );
+        assert!(!board.calls().iter().any(|c| c.starts_with("cancel")));
+    }
+
+    #[test]
+    fn the_log_shows_the_details_of_a_failed_job_and_tries_it_again() {
+        let (board, _script, mut h) = opened();
+        h.get_by_label("Log").click();
+        settle(&mut h, |s| s.automation().desk().log.loaded);
+        h.get_by_label("Choose a job for its details.");
+        h.get_by_label("broken.pdf");
+        h.get_by_label(&crate::panels::hotfolders::common::local_time(
+            "2026-12-29T09:00:00Z",
+        ))
+        .click();
+        settle(&mut h, |s| s.automation().desk().detail.is_some());
+        h.get_by_label("Try again").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c == "retry flyer j1")
+        });
+        h.get_by_label("Statistics").click();
+        settle(&mut h, |s| s.automation().desk().stats.is_some());
+        h.get_by_label("Most frequent errors");
+    }
 }

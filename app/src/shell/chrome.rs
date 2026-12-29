@@ -62,6 +62,13 @@ pub enum Out {
     Run(Invocation),
     /// Put a text into the clipboard and say so (a command for an administrator).
     CopyText(String),
+    /// Ask the hot folder service for what a panel of the automation workspace shows, or carry
+    /// out an action there (`hotfolder.md` 12).
+    Automation(crate::automation::desk::Ask),
+    /// The text the log looks for in the names of the inputs.
+    FindInLog(String),
+    /// Read what the automation panels show again (`F5`, `hotfolder.md` 12.6).
+    ReloadAutomation,
     /// Send a request to the session.
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
@@ -525,6 +532,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Recovery(_)
             | Out::Hint(..)
             | Out::Page(_)
+            | Out::Automation(crate::automation::desk::Ask::Act(_))
     )
 }
 
@@ -1787,6 +1795,9 @@ impl Shell {
                 let copied = self.texts.get("ui-hotfolder-copied");
                 self.toasts.push(Kind::Success, copied, None);
             }
+            Out::Automation(ask) => self.automation.link.ask(ctx, ask),
+            Out::FindInLog(text) => self.automation.link.find_in_log(&text),
+            Out::ReloadAutomation => self.automation.link.reload(ctx),
             Out::Recovery(op) => self.recovery_op(op),
             Out::Hint(doc, op) => self.hint(ctx, doc, op),
             Out::Page(op) => self.page_op(&op),

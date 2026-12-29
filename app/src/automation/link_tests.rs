@@ -196,3 +196,225 @@ fn a_missing_configuration_is_written_empty_and_an_existing_one_is_kept() {
     ensure_config(&path).unwrap();
     assert!(fs::read_to_string(&path).unwrap().starts_with("# mine"));
 }
+
+mod desk {
+    use std::sync::Arc;
+
+    use spork_automation::Finding;
+    use spork_automation::control::ErrorCode;
+    use spork_automation::journal::JobState;
+
+    use super::*;
+    use crate::automation::desk::{Act, Ask, Filter, Period};
+    use crate::automation::testing::{Board, line, row};
+
+    const CONFIG: &str = r#"schema_version = 1
+[[hotfolder]]
+name = "a"
+input_dir = "/hot/a/in"
+template = "template.flat-nup"
+output_dir = "/hot/a/out"
+done = "delete"
+error_dir = "/hot/a/error"
+"#;
+
+    fn board() -> Arc<Board> {
+        let board = Board::default();
+        CONFIG.clone_into(&mut board.toml.lock().unwrap());
+        board.rows.lock().unwrap().extend([
+            row(
+                "a",
+                line(
+                    1,
+                    "2026-12-29T09:00:00Z",
+                    "j1",
+                    JobState::Done,
+                    &["one.pdf"],
+                ),
+            ),
+            row(
+                "a",
+                line(
+                    2,
+                    "2026-12-29T10:00:00Z",
+                    "j2",
+                    JobState::Waiting,
+                    &["two.pdf"],
+                ),
+            ),
+        ]);
+        Arc::new(board)
+    }
+
+    fn connected(board: &Arc<Board>) -> (Scripted, Link, Context, Instant) {
+        let script = Scripted::new();
+        let client: Arc<dyn AutomationClient> = Arc::clone(board) as _;
+        let mut link = Link::new(
+            Some(script.connect_to(Mode::User, true, client, &["a"])),
+            None,
+        );
+        let ctx = Context::default();
+        let now = Instant::now();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_some());
+        (script, link, ctx, now)
+    }
+
+    #[test]
+    fn the_panels_ask_once_and_get_the_configuration_queue_and_log() {
+        let board = board();
+        let (_script, mut link, ctx, now) = connected(&board);
+        assert!(link.needs(Kind::Config) && link.needs(Kind::Queue) && link.needs(Kind::Log));
+        link.ask(&ctx, Ask::Config);
+        link.ask(&ctx, Ask::Config);
+        assert!(!link.needs(Kind::Config), "on its way");
+        link.ask(&ctx, Ask::Queue);
+        link.ask(
+            &ctx,
+            Ask::Log(Filter {
+                period: Period::All,
+                ..Filter::default()
+            }),
+        );
+        frames(&mut link, &ctx, now, true, |l| {
+            !l.asking(Kind::Config) && !l.asking(Kind::Queue) && !l.asking(Kind::Log)
+        });
+        let desk = link.desk();
+        let folders = desk.folders.as_ref().unwrap();
+        assert_eq!(folders.dirs["a"].input, PathBuf::from("/hot/a/in"));
+        assert_eq!(desk.queue.as_ref().unwrap().len(), 1);
+        assert_eq!(desk.log.jobs.len(), 2);
+        assert!(!link.needs(Kind::Config) && !link.needs(Kind::Queue) && !link.needs(Kind::Log));
+        let gets = board.calls().iter().filter(|c| *c == "get_config").count();
+        assert_eq!(gets, 2, "the second question waited for the first answer");
+    }
+
+    #[test]
+    fn a_notification_moves_a_job_from_the_queue_into_the_log_and_reads_its_details_again() {
+        let board = board();
+        let (script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Queue);
+        link.ask(&ctx, Ask::Log(Filter::default()));
+        link.ask(
+            &ctx,
+            Ask::Job {
+                hotfolder: "a".to_owned(),
+                job: "j2".to_owned(),
+            },
+        );
+        frames(&mut link, &ctx, now, true, |l| {
+            l.desk().queue.is_some() && l.desk().log.loaded && l.desk().detail.is_some()
+        });
+        board.calls.lock().unwrap().clear();
+        let mut done = line(
+            3,
+            "2026-12-29T10:05:00Z",
+            "j2",
+            JobState::Done,
+            &["two.pdf"],
+        );
+        done.duration_ms = Some(1200);
+        board.rows.lock().unwrap()[1].entry = done.clone();
+        script.send(Notification::JobChanged {
+            hotfolder: "a".to_owned(),
+            entry: Box::new(done),
+        });
+        frames(&mut link, &ctx, now, true, |l| {
+            l.desk().queue.as_ref().is_some_and(Vec::is_empty)
+                && l.desk()
+                    .detail
+                    .as_ref()
+                    .is_some_and(|d| d.entries[0].seq == 3)
+        });
+        assert_eq!(link.desk().log.jobs[0].entry.job, "j2");
+        assert_eq!(
+            board.calls(),
+            ["get_job a j2"],
+            "only the details are read again"
+        );
+    }
+
+    #[test]
+    fn an_action_reports_its_result_and_a_lost_link_forgets_the_desk() {
+        let board = board();
+        let (script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Queue);
+        link.ask(&ctx, Ask::Act(Act::Pause("a".to_owned())));
+        let events = frames(&mut link, &ctx, now, true, |l| l.desk().queue.is_some());
+        let mut events = events;
+        if !events.iter().any(|e| matches!(e, Event::Acted(..))) {
+            events = frames(&mut link, &ctx, now, true, |_| true);
+        }
+        assert!(
+            events.contains(&Event::Acted(Act::Pause("a".to_owned()), Ok(None))),
+            "{events:?}"
+        );
+        *board.refuse.lock().unwrap() = Some(ControlError::new(ErrorCode::NoSuchJob, "gone"));
+        link.ask(
+            &ctx,
+            Ask::Act(Act::Cancel {
+                hotfolder: "a".to_owned(),
+                job: "j9".to_owned(),
+            }),
+        );
+        let mut failed = Vec::new();
+        for _ in 0..400 {
+            failed.extend(link.frame(&ctx, now, true));
+            if !failed.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            matches!(&failed[0], Event::Acted(Act::Cancel { .. }, Err(e)) if e.contains("gone"))
+        );
+
+        script.end();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_none());
+        assert!(
+            link.desk().queue.is_none(),
+            "nothing of the old connection stays"
+        );
+        assert!(!link.needs(Kind::Queue), "no question without a connection");
+    }
+
+    #[test]
+    fn a_failed_question_is_not_asked_by_itself_again_until_reload() {
+        let board = board();
+        board.toml.lock().unwrap().clear();
+        let (_script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Config);
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Config));
+        assert!(link.failure(Kind::Config).is_some());
+        assert!(
+            !link.needs(Kind::Config),
+            "a failure is not asked again by itself"
+        );
+        CONFIG.clone_into(&mut board.toml.lock().unwrap());
+        *board.findings.lock().unwrap() = vec![Finding::new("E_HF_CYCLE")];
+        link.reload(&ctx);
+        assert!(link.needs(Kind::Config), "F5 forgets the failure");
+        link.ask(&ctx, Ask::Config);
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Config));
+        assert!(link.failure(Kind::Config).is_none());
+        assert!(link.desk().folders.as_ref().unwrap().broken());
+    }
+
+    #[test]
+    fn the_statistics_are_computed_from_the_jobs_of_the_month() {
+        let board = board();
+        let hour_ago = desk_stamp(Timestamp::now() - jiff::SignedDuration::from_hours(1));
+        board.rows.lock().unwrap()[0].entry.at = hour_ago;
+        let (_script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Stats);
+        assert!(link.desk().stats_busy);
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Stats));
+        let stats = &link.desk().stats.as_ref().unwrap().0;
+        assert_eq!(stats[0].name, "a");
+        assert_eq!(stats[0].done, [1, 1, 1], "the waiting job does not count");
+        assert!(!link.desk().stats_busy);
+    }
+
+    fn desk_stamp(at: Timestamp) -> String {
+        crate::automation::desk::stamp(at)
+    }
+}
