@@ -40,9 +40,42 @@ pub struct InputRecord {
     /// Size in bytes.
     pub size: u64,
     /// Modification time in nanoseconds since 1970 (UTC).
+    #[serde(deserialize_with = "any_integer")]
     pub mtime_ns: i128,
     /// SHA-256 of the content, hexadecimal.
     pub sha256: String,
+}
+
+/// Reads an `i128` from any JSON integer, also through the buffer of `#[serde(flatten)]`
+/// (`JobSummary` of the control calls), which has no `i128`.
+fn any_integer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<i128, D::Error> {
+    struct Visitor;
+
+    impl serde::de::Visitor<'_> for Visitor {
+        type Value = i128;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an integer")
+        }
+
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<i128, E> {
+            Ok(i128::from(v))
+        }
+
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<i128, E> {
+            Ok(i128::from(v))
+        }
+
+        fn visit_i128<E: serde::de::Error>(self, v: i128) -> Result<i128, E> {
+            Ok(v)
+        }
+
+        fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<i128, E> {
+            i128::try_from(v).map_err(|_| E::custom("integer out of range"))
+        }
+    }
+
+    deserializer.deserialize_any(Visitor)
 }
 
 /// Why a job failed.

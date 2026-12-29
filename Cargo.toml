@@ -81,6 +81,10 @@ globset = "0.4"
 # Hotfolder runtime: file events next to polling, and the host name of the owner lock.
 notify = "8"
 gethostname = "1.1"
+# Hotfolder service (spork-hotfolderd, ADR-0030): Ctrl+C, SIGTERM and Windows console events; the
+# service log through `tracing` (plain text, no colours, no environment filter).
+ctrlc = { version = "3.4", features = ["termination"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # Disk cache of the tile service (app); libzstd is built with cc like the other C libraries (ADR-0018).
 zstd = { version = "0.14", default-features = false }
 # QR decoding for the test oracle (plan 9.1); tests only.

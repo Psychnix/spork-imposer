@@ -184,6 +184,29 @@ fn template_finding(hotfolder: &HotfolderConfig, field: String, problem: &str) -
         .arg("template", &hotfolder.template)
 }
 
+/// A size in pt as `spork_library::instantiate` reads one for a choice: a format name,
+/// `W x H` with units, or a JSON object with `w` and `h`.
+fn size_of(raw: &str) -> Option<[f64; 2]> {
+    if let Some(format) = spork_geom::formats::catalog().get(raw) {
+        let size = format.size();
+        return Some([size.w.to_pt(), size.h.to_pt()]);
+    }
+    if let Some((w, h)) = raw.split_once(['x', 'X', '\u{d7}']) {
+        let h = Length::parse(h.trim()).ok()?;
+        let w = Length::parse_input(w, spork_geom::DecimalStyle::Point, Some(h.unit())).ok()?;
+        return Some([w.to_pt(), h.to_pt()]);
+    }
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let side = |key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|text| Length::parse(text).ok())
+            .map(Length::to_pt)
+    };
+    Some([side("w")?, side("h")?])
+}
+
 /// Whether a value fits a parameter, read as `spork_library::instantiate` reads it.
 fn value_fits(param: &TemplateParam, value: &str) -> bool {
     // Lengths are compared in pt with the tolerance the templates use.
@@ -201,7 +224,14 @@ fn value_fits(param: &TemplateParam, value: &str) -> bool {
         TemplateParamKind::Length => {
             Length::parse(value).is_ok_and(|length| within(length.to_pt(), 1e-6))
         }
-        TemplateParamKind::Choice { values } => values.iter().any(|v| v == raw),
+        TemplateParamKind::Choice { values, sizes } => {
+            values.iter().any(|v| v == raw)
+                || size_of(raw).is_some_and(|[w, h]| {
+                    sizes
+                        .iter()
+                        .any(|[cw, ch]| (w - cw).abs() < 1e-3 && (h - ch).abs() < 1e-3)
+                })
+        }
         // The spellings `spork_library::instantiate` takes for a yes/no parameter.
         TemplateParamKind::Bool => [
             "true", "false", "ja", "nein", "1", "0", "yes", "no", "on", "off",

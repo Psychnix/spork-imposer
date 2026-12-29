@@ -8,7 +8,8 @@
 //! watching. It reads no PDF and has no user interface. The runtime uses time only through the
 //! [`Clock`] trait; the building blocks take the time from the caller.
 //!
-//! [`exec`] runs one attempt of a job and [`runtime`] ties everything together.
+//! [`exec`] runs one attempt of a job and [`runtime`] ties everything together. [`control`]
+//! answers the calls of spec 10.1 in the process and [`ipc`] carries them over a socket or pipe.
 
 pub mod actions;
 pub mod clock;
@@ -17,6 +18,7 @@ pub mod control;
 pub mod exec;
 pub mod finding;
 pub mod group;
+pub mod ipc;
 pub mod journal;
 pub mod names;
 pub mod owner;

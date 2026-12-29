@@ -1159,8 +1159,22 @@ fn schema_session_prints_the_message_schema() {
 }
 
 #[test]
-fn hotfolder_comes_with_a_later_milestone() {
-    golden(&Case::new("hotfolder", &["--json", "hotfolder", "run", "x.toml"]).code(2));
+fn hotfolder_run_refuses_a_configuration_with_errors() {
+    golden(
+        &Case::new(
+            "hotfolder",
+            &[
+                "--json",
+                "hotfolder",
+                "run",
+                "x.toml",
+                "--address",
+                "run/h.sock",
+            ],
+        )
+        .setup(vec![Step::Text("x.toml", "schema_version = \"one\"\n")])
+        .code(1),
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

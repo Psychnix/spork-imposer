@@ -1,9 +1,9 @@
 {
-  "exit_code": 2,
+  "exit_code": 1,
   "stdout": {
     "command": "hotfolder",
-    "error": "the hotfolder service comes with M12 and is not available yet",
-    "exit_code": 2,
+    "error": "the configuration has errors:\n  E_HF_CONFIG_SYNTAX column=18 line=1 message=invalid type: string \"one\", expected u32",
+    "exit_code": 1,
     "files": [],
     "issues": [],
     "ok": false

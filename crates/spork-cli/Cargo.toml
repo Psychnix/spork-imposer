@@ -22,6 +22,7 @@ spork-engine = { path = "../spork-engine" }
 spork-exports = { path = "../spork-exports" }
 spork-expr.workspace = true
 spork-geom.workspace = true
+spork-hotfolderd = { path = "../spork-hotfolderd" }
 spork-i18n.workspace = true
 spork-ipc = { path = "../spork-ipc" }
 spork-library.workspace = true

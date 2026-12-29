@@ -122,14 +122,6 @@ impl Failure {
         self.issues = issues;
         self
     }
-
-    /// A command that comes with a later milestone.
-    #[must_use]
-    pub fn later(what: &str, milestone: &str) -> Self {
-        Self::input(format!(
-            "{what} comes with {milestone} and is not available yet"
-        ))
-    }
 }
 
 /// A file a command wrote.
@@ -291,24 +283,10 @@ impl Ctx {
     }
 }
 
-/// The user folder of the library: `<data folder>/spork-imposer/library`, where the data
-/// folder is `$XDG_DATA_HOME` or `~/.local/share` (Linux), `~/Library/Application Support`
-/// (macOS) or `%APPDATA%` (Windows). `None` when the home folder is unknown.
+/// The user folder of the library ([`spork_library::user_dir`]).
 #[must_use]
 pub fn user_library_dir() -> Option<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let base = if cfg!(windows) {
-        var("APPDATA")?
-    } else if cfg!(target_os = "macos") {
-        var("HOME")?.join("Library").join("Application Support")
-    } else {
-        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local").join("share")))?
-    };
-    Some(base.join("spork-imposer").join("library"))
+    spork_library::user_dir()
 }
 
 fn language(option: Option<&str>) -> Result<Lang, Failure> {

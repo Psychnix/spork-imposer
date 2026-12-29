@@ -66,6 +66,7 @@ impl Environment for Fake {
                     "sheet",
                     TemplateParamKind::Choice {
                         values: vec!["SRA3".into(), "SRA4".into()],
+                        sizes: Vec::new(),
                     },
                 ),
                 // 0 mm to 50 mm, in pt.

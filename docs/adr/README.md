@@ -41,3 +41,4 @@ This directory records the architecture decisions of the project: one short file
 | 0027 | [System file dialogs with `rfd`](0027-system-file-dialogs-with-rfd.md) | Accepted |
 | 0028 | [3D fold preview projected on the CPU into egui meshes](0028-fold-preview-on-the-cpu.md) | Accepted |
 | 0029 | [Webhooks of the hotfolder with `ureq` and `rustls` on `ring`](0029-webhooks-with-ureq-and-rustls.md) | Accepted |
+| 0030 | [IPC of the hotfolder service with std sockets and Win32 pipes, `ctrlc` and `tracing-subscriber`](0030-hotfolder-ipc-and-service-process.md) | Accepted |
