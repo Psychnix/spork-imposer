@@ -20,7 +20,7 @@ use spork_automation::config::{self, RealEnvironment};
 use spork_automation::control::{
     AutomationClient, Notification, Service, ServiceOptions, Status, Validator,
 };
-use spork_automation::finding::codes;
+use spork_automation::finding::{Severity, codes};
 use spork_automation::ipc::{self, Access, Address, ConnectError, IpcClient};
 use spork_automation::runtime::RuntimeOptions;
 use spork_automation::{Finding, SystemClock};
@@ -244,6 +244,20 @@ fn state_dir_of(path: &Path, default: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Reads and checks the configuration file without side effects.
+fn precheck(path: &Path, validate: &Validator) -> Result<(), RunError> {
+    let text =
+        fs::read_to_string(path).map_err(|e| RunError::Io(format!("{}: {e}", path.display())))?;
+    let findings = match config::parse(&text) {
+        Ok(config) => validate(&config),
+        Err(finding) => vec![finding],
+    };
+    if findings.iter().any(|f| f.severity == Severity::Error) {
+        return Err(RunError::Config(findings));
+    }
+    Ok(())
+}
+
 fn is_io(finding: &Finding) -> bool {
     finding.code == codes::IO || finding.code == codes::OWNED
 }
@@ -275,6 +289,14 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
     } else {
         Access::User
     };
+    let validate = validator(
+        options.service,
+        options.library_dirs.clone(),
+        options.no_user_library,
+    );
+    // A configuration with errors is refused before anything is taken or touched; the
+    // runtime checks the file again when it starts.
+    precheck(&options.config, &validate)?;
     // The address comes first: a second service must not touch the state or the inputs.
     let reserved = ipc::reserve(&options.address, access)
         .map_err(|e| RunError::Io(format!("{}: {e}", options.address)))?;
@@ -284,11 +306,7 @@ pub fn run(options: &RunOptions) -> Result<(), RunError> {
         config_path: options.config.clone(),
         default_state_dir: default_state,
         runtime,
-        validate: validator(
-            options.service,
-            options.library_dirs.clone(),
-            options.no_user_library,
-        ),
+        validate,
     })
     .map_err(|findings| {
         if findings.iter().any(is_io) {

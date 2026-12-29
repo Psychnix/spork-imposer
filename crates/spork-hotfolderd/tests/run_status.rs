@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `spork-hotfolderd run` and `status` as processes (spec `hotfolder` 2): the status comes
-//! through the address, a configuration with an unknown template is refused with exit code 1,
+//! through the address, a configuration with an unknown template is refused with exit code 1
+//! (before the address is taken),
 //! and no service at the address gives exit code 3.
 
 use std::fs;
@@ -157,10 +158,13 @@ fn an_unknown_template_is_refused() {
         .arg("run")
         .arg("--config")
         .arg(&path)
-        .args(["--no-user-library", "--address", &address(root, "x")])
+        // An address that cannot be taken anywhere: the configuration is checked first.
+        .arg("--no-user-library")
+        .arg("--address")
+        .arg(path.join("x.sock"))
         .output()
         .expect("run");
-    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("E_HF_TEMPLATE"), "{stderr}");
 }
