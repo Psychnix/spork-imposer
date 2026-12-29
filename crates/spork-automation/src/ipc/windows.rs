@@ -25,7 +25,8 @@ use windows_sys::Win32::Security::{
     LookupAccountNameW, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SID_NAME_USE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_GENERIC_READ, FILE_WRITE_DATA, PIPE_ACCESS_DUPLEX,
+    SECURITY_IDENTIFICATION,
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
@@ -98,15 +99,24 @@ pub fn account_sid(name: &str) -> Option<String> {
     Some(result)
 }
 
+/// What a client asks for and what the operators get: read and write the stream, but not
+/// `FILE_CREATE_PIPE_INSTANCE` (part of generic write), which would let them serve the
+/// service's name themselves.
+const CLIENT_ACCESS: u32 = FILE_GENERIC_READ | FILE_WRITE_DATA;
+
 /// The DACL of the pipe: for the service also the operators group, if it exists.
 fn sddl(access: Access) -> String {
     match access {
         Access::Service => match account_sid(OPERATORS_GROUP) {
-            Some(sid) => format!("{SDDL}(A;;GRGW;;;{sid})"),
+            Some(sid) => operators_sddl(&sid),
             None => SDDL.to_owned(),
         },
         Access::User => SDDL.to_owned(),
     }
+}
+
+fn operators_sddl(sid: &str) -> String {
+    format!("{SDDL}(A;;{CLIENT_ACCESS:#x};;;{sid})")
 }
 const BUFFER: u32 = 64 * 1024;
 
@@ -243,8 +253,7 @@ pub(super) fn connect(address: &Address) -> io::Result<Stream> {
     let mut attempts = 0;
     loop {
         match OpenOptions::new()
-            .read(true)
-            .write(true)
+            .access_mode(CLIENT_ACCESS)
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(address.path())
         {
@@ -261,4 +270,21 @@ pub(super) fn connect(address: &Address) -> io::Result<Stream> {
 /// Nothing to remove: the pipe goes with its last handle.
 pub(super) fn remove(address: &Address) {
     let _ = address;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Storage::FileSystem::FILE_CREATE_PIPE_INSTANCE;
+
+    #[test]
+    fn operators_may_use_the_pipe_but_not_serve_its_name() {
+        assert_eq!(CLIENT_ACCESS & FILE_CREATE_PIPE_INSTANCE, 0);
+        let sddl = operators_sddl("S-1-5-21-1-2-3-1001");
+        assert!(
+            sddl.ends_with("(A;;0x12008b;;;S-1-5-21-1-2-3-1001)"),
+            "{sddl}"
+        );
+        assert!(!sddl.contains("GW"), "{sddl}");
+    }
 }
