@@ -481,4 +481,43 @@ mod tests {
         assert!(dir.ends_with("team/lib"));
         assert_eq!(args[2], "--no-user-library");
     }
+
+    /// The template errors of a hotfolder with the built-in saddle-stitched booklet.
+    fn template_errors(params: &str) -> Vec<Finding> {
+        let site = tempfile::tempdir().expect("temp dir");
+        let dir = |which: &str| {
+            let dir = site.path().join(which);
+            fs::create_dir_all(&dir).expect("folder");
+            format!("'{}'", dir.display())
+        };
+        let text = format!(
+            "schema_version = 1\n[service]\nstate_dir = '{}'\n\
+             [[hotfolder]]\nname = \"a\"\ninput_dir = {}\noutput_dir = {}\nerror_dir = {}\n\
+             done = {{ dir = {} }}\ntemplate = \"template.booklet-saddle\"\nparams = {params}\n",
+            site.path().join("state").display(),
+            dir("in"),
+            dir("out"),
+            dir("error"),
+            dir("done"),
+        );
+        let config = config::parse(&text).expect("configuration");
+        validator(false, Vec::new(), true)(&config)
+            .into_iter()
+            .filter(|f| f.code == codes::TEMPLATE)
+            .collect()
+    }
+
+    #[test]
+    fn a_size_choice_takes_every_spelling_the_template_takes() {
+        for value in [
+            r#""A6""#,
+            r#""105x148mm""#,
+            r#""105 x 148 mm""#,
+            r#""{\"w\": \"105mm\", \"h\": \"148mm\"}""#,
+        ] {
+            let errors = template_errors(&format!("{{ finished = {value} }}"));
+            assert!(errors.is_empty(), "{value}: {errors:?}");
+        }
+        assert_eq!(template_errors(r#"{ finished = "A2" }"#).len(), 1);
+    }
 }

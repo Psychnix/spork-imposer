@@ -28,6 +28,18 @@ fn choice_text(value: &Value) -> String {
     }
 }
 
+/// A choice that is a size (`{"w": …, "h": …}`), in pt.
+fn choice_size(value: &Value) -> Option<[f64; 2]> {
+    let side = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .and_then(|text| Length::parse(text).ok())
+            .map(Length::to_pt)
+    };
+    Some([side("w")?, side("h")?])
+}
+
 fn parameter(parameter: &TemplateParameter) -> TemplateParam {
     let kind = match parameter.kind {
         ParamKind::Length => TemplateParamKind::Length,
@@ -37,6 +49,7 @@ fn parameter(parameter: &TemplateParameter) -> TemplateParam {
         ParamKind::Bool => TemplateParamKind::Bool,
         ParamKind::Choice => TemplateParamKind::Choice {
             values: parameter.choices.iter().map(choice_text).collect(),
+            sizes: parameter.choices.iter().filter_map(choice_size).collect(),
         },
     };
     TemplateParam {

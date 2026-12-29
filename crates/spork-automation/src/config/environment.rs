@@ -20,7 +20,7 @@ pub struct TemplateParam {
 }
 
 /// Kind of a template parameter (mirrors the kinds of the model).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TemplateParamKind {
     /// Text; also used for library asset ids, which the command line checks.
     Text,
@@ -34,6 +34,9 @@ pub enum TemplateParamKind {
     Choice {
         /// Allowed values as text.
         values: Vec<String>,
+        /// The values that are sizes, as width and height in pt: they also match a format
+        /// name or `W x H` of the same size, as the templates read them.
+        sizes: Vec<[f64; 2]>,
     },
     /// True or false.
     Bool,
