@@ -220,6 +220,15 @@ fn staging_is_empty(site: &Site, hotfolder: &str) -> bool {
     !staging.exists() || names(&staging).is_empty()
 }
 
+/// Waits until the staging folder is empty. The runtime journals a job's state before it
+/// removes the staging folder of the attempt (a restart clears folders left behind), so a
+/// test that saw the state may look before the folder is gone.
+fn wait_for_empty_staging(site: &Site, hotfolder: &str) {
+    wait_for("an empty staging folder", || {
+        staging_is_empty(site, hotfolder)
+    });
+}
+
 /// Spec 14.1: a file written in pieces is one job, made after the last piece.
 #[test]
 fn a_file_written_in_pieces_is_one_job() {
@@ -277,7 +286,7 @@ fn one_file_gives_the_bytes_of_the_command_line() {
         [output.file_name().unwrap().to_string_lossy().into_owned()]
     );
     assert!(jobs[0].issues.is_some());
-    assert!(staging_is_empty(&site, "a"));
+    wait_for_empty_staging(&site, "a");
     handle.stop();
     // Not `assert_eq!`: a difference would print both files.
     assert!(
@@ -505,7 +514,7 @@ fn an_encrypted_file_takes_the_error_path() {
     let text = fs::read_to_string(dir.join("locked.pdf.error.txt")).expect("text");
     assert!(text.contains("Fehler: E_HF_ENCRYPTED"), "{text}");
     assert!(text.contains("E_SOURCE_ENCRYPTED"), "{text}");
-    assert!(staging_is_empty(&site, "a"));
+    wait_for_empty_staging(&site, "a");
     wait_for("the error in the snapshot", || {
         handle.snapshot().hotfolders["a"].error == 1
     });
@@ -875,7 +884,7 @@ fn stops_at_random_times_never_run_a_job_twice() {
     let mut outputs = names(&site.dir("a", "out"));
     outputs.remove(".spork-staging");
     assert_eq!(outputs, inputs);
-    assert!(staging_is_empty(&site, "a"));
+    wait_for_empty_staging(&site, "a");
     assert!(names(&site.dir("a", "in")).is_empty());
     assert!(names(&site.dir("a", "error")).is_empty());
     handle.stop();
@@ -1131,7 +1140,7 @@ fn a_successful_attempt_is_taken_over_without_a_run() {
         names(&site.dir("a", "done")) == set(&["x.pdf"])
     });
     assert!(handle.history().iter().all(|e| e.state == JobState::Done));
-    assert!(staging_is_empty(&site, "a"));
+    wait_for_empty_staging(&site, "a");
     handle.stop();
 }
 
