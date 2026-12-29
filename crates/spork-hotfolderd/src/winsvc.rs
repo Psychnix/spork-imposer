@@ -65,7 +65,11 @@ fn scm_error(what: &str, error: &windows_service::Error) -> RunError {
             "{what}: access denied; run the command as administrator"
         ))
     } else {
-        RunError::Io(format!("{what}: {error}"))
+        // `windows_service::Error` hides the system error behind "IO error in winapi call".
+        match std::error::Error::source(error) {
+            Some(cause) => RunError::Io(format!("{what}: {cause}")),
+            None => RunError::Io(format!("{what}: {error}")),
+        }
     }
 }
 
