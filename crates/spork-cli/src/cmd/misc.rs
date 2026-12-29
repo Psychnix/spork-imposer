@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
+use spork_automation::ipc::Address;
+use spork_hotfolderd::{RunError, RunOptions};
 use spork_model::schema::SchemaKind;
 
 use crate::common::{Ctx, Failure, Outcome};
@@ -60,19 +62,51 @@ fn schema_outcome(text: &str, file: &str) -> Result<Outcome, Failure> {
 /// The `hotfolder` subcommands.
 #[derive(Debug, Subcommand)]
 pub enum HotfolderCommand {
-    /// Run the hotfolder service on a configuration file.
+    /// Run the hotfolders of a configuration file in the foreground, until Ctrl+C.
     Run {
-        /// The hotfolders.toml.
+        /// The hotfolders.toml; default: the one in the configuration folder of the user.
         #[arg(value_name = "FILE")]
-        file: PathBuf,
+        file: Option<PathBuf>,
+        /// Listen at this socket or pipe instead of the address of the user.
+        #[arg(long, value_name = "ADDRESS")]
+        address: Option<PathBuf>,
     },
 }
 
-/// `spork hotfolder …`.
+/// `spork hotfolder …` (spec `hotfolder` 2, 9.2): the runtime with its IPC server; the
+/// library options of the command line also go to the jobs.
 ///
 /// # Errors
-/// Always exit code 2: the service comes with M12.
+/// Exit code 1 for a configuration with errors, 2 without an address, 3 when the address is
+/// taken or another process owns the configuration.
 pub fn hotfolder(ctx: &Ctx, command: &HotfolderCommand) -> Result<Outcome, Failure> {
-    let _ = (ctx, command);
-    Err(Failure::later("the hotfolder service", "M12"))
+    let HotfolderCommand::Run { file, address } = command;
+    let config = file
+        .clone()
+        .or_else(|| spork_hotfolderd::default_config(false))
+        .ok_or_else(|| Failure::input("the configuration folder of the user is unknown"))?;
+    let address = match address {
+        Some(path) => Address::new(path),
+        None => Address::user()
+            .ok_or_else(|| Failure::input("the address of the user is unknown; use --address"))?,
+    };
+    let cli = std::env::current_exe()
+        .map_err(|e| Failure::internal(format!("the path of this program: {e}")))?;
+    let options = RunOptions {
+        config,
+        service: false,
+        address,
+        cli,
+        library_dirs: ctx.global.library_dir.clone(),
+        no_user_library: ctx.global.no_user_library,
+        log_to_stderr: true,
+    };
+    spork_hotfolderd::run(&options).map_err(|error| match error {
+        RunError::Config(_) => Failure::unmet(error.message()),
+        RunError::Usage(message) => Failure::input(message),
+        RunError::Io(message) => Failure::io(message),
+    })?;
+    let mut outcome = Outcome::default();
+    outcome.line("hotfolder service stopped");
+    Ok(outcome)
 }

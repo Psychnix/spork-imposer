@@ -13,19 +13,19 @@
 ## 2. Bausteine
 | Baustein | Inhalt |
 |---|---|
-| `crates/spork-automation` (Bibliothek) | Konfiguration und Prüfung, Beobachtung (Ereignisse und Polling), Stabilität, Sidecar, Dateinamen-Variablen, Warteschlange, Journal, Ausführung der CLI, Nachaktionen, Aufbewahrung, IPC-Typen und Client (`AutomationClient`). Ohne Toolkit, ohne PDF-Code. |
-| `crates/spork-hotfolderd` (Programm) | `spork-hotfolderd run [--config <datei>]` (Vordergrund, für Dienstverwaltungen), `service install|uninstall|start|stop` (Windows), `tray` (Statusanzeige im Infobereich, Abschnitt 11.2), `status` (Kurzstatus auf stdout, `--json`). IPC-Server. |
-| `spork hotfolder run <hotfolders.toml>` (CLI) | dieselbe Laufzeit im Vordergrund, mit IPC-Server; Ende mit `Strg+C` (laufende Aufträge werden abgebrochen und beim nächsten Start wiederholt). |
+| `crates/spork-automation` (Bibliothek) | Konfiguration und Prüfung, Beobachtung (Ereignisse und Polling), Stabilität, Sidecar, Dateinamen-Variablen, Warteschlange, Journal, Ausführung der CLI, Nachaktionen, Aufbewahrung, IPC-Typen, IPC-Server und IPC-Client (`AutomationClient`, Modul `ipc`). Ohne Toolkit, ohne PDF-Code. |
+| `crates/spork-hotfolderd` (Programm und Bibliothek) | `spork-hotfolderd run [--config <datei>] [--service] [--address <adresse>] [--library-dir <ordner> …] [--no-user-library]` (Vordergrund, für Dienstverwaltungen; `--service` nimmt die Orte und die Adresse des Dienstes, sonst die des Benutzers, 3.1 und 9.2), `service install|uninstall|start|stop` (Windows), `tray` (Statusanzeige im Infobereich, Abschnitt 11.2), `status [--address <adresse>] [--json]` (Kurzstatus auf stdout; ohne `--address` erst die Adresse des Dienstes, dann die des Benutzers). Die Bibliothek setzt den Betrieb zusammen (Prüfung gegen die Vorlagen der Bibliothek, Dienstprotokoll, IPC-Server, Ende mit Strg+C oder SIGTERM); `spork hotfolder run` nutzt sie ebenso. Exit-Codes wie die CLI: 0 sauber beendet, 1 Konfiguration mit Fehlern, 2 falsche Argumente, 3 IO (Adresse belegt, `E_HF_OWNED`, Dienst nicht erreichbar oder andere Protokollversion bei `status`). |
+| `spork hotfolder run [<hotfolders.toml>] [--address <adresse>]` (CLI) | dieselbe Laufzeit im Vordergrund, mit IPC-Server an der Adresse des Benutzers; `--library-dir` und `--no-user-library` der CLI gelten auch für die Aufträge. Ende mit `Strg+C` (laufende Aufträge werden abgebrochen und beim nächsten Start wiederholt). |
 | App | Arbeitsbereich Automatisierung (Abschnitt 12). Ohne laufenden Dienst kann die App die Laufzeit im eigenen Prozess starten („Im Programm ausführen“, Abschnitt 9.2). |
-Neue Abhängigkeiten (Lizenzen nach `deny.toml` prüfen): `notify` (Dateisystem-Ereignisse), `toml`, `regex`, `globset`, `windows-service` (nur Windows), `tray-icon` und `muda` (nur `tray`).
+Neue Abhängigkeiten (Lizenzen nach `deny.toml` prüfen): `notify` (Dateisystem-Ereignisse), `toml`, `regex`, `globset`, `windows-service` (nur Windows), `tray-icon` und `muda` (nur `tray`), `ctrlc` (Strg+C, SIGTERM, Konsolen-Ereignisse unter Windows) und `tracing-subscriber` (Dienstprotokoll). Unix-Sockets kommen aus der Standardbibliothek, die Named Pipe aus `windows-sys` (ADR-0030).
 
 ## 3. Konfiguration `hotfolders.toml`
 ### 3.1 Ort
 | Betrieb | Windows | macOS | Linux |
 |---|---|---|---|
 | Dienst | `%ProgramData%\Spork Imposer\hotfolders.toml` | `/Library/Application Support/Spork Imposer/hotfolders.toml` | `/etc/spork-imposer/hotfolders.toml` |
-| Benutzer (App, `spork hotfolder run` ohne Pfad) | Konfigurationsordner der App (`directories`) | ebenso | ebenso |
-Der Statusordner (`state_dir`) liegt entsprechend unter `%ProgramData%\Spork Imposer\state`, `/Library/Application Support/Spork Imposer/state`, `/var/lib/spork-imposer` bzw. im Datenordner des Benutzers.
+| Benutzer (App, `spork hotfolder run` ohne Pfad) | `%APPDATA%\spork-imposer\hotfolders.toml` | `~/Library/Application Support/spork-imposer/hotfolders.toml` | `$XDG_CONFIG_HOME/spork-imposer/hotfolders.toml` (sonst `~/.config/…`) |
+Der Statusordner (`state_dir`) liegt entsprechend unter `%ProgramData%\Spork Imposer\state`, `/Library/Application Support/Spork Imposer/state`, `/var/lib/spork-imposer` bzw. unter `<Datenordner des Benutzers>/spork-imposer/state` (`%APPDATA%`, `~/Library/Application Support`, `$XDG_DATA_HOME` bzw. `~/.local/share`). Ohne `state_dir` gilt dieser Ordner; die Konfiguration des Benutzers liegt entsprechend unter `<Konfigurationsordner>/spork-imposer/hotfolders.toml` (`$XDG_CONFIG_HOME` bzw. `~/.config` unter Linux).
 
 ### 3.2 Aufbau
 ```toml
@@ -232,7 +232,11 @@ Zugriff auf Socket und Pipe: nur das Dienstkonto und die Gruppe `spork-imposer` 
 
 ## 10. IPC und Protokolle
 ### 10.1 IPC
-- JSON-RPC 2.0, eine Nachricht je Zeile (UTF-8, `\n`), höchstens 1 MB je Nachricht. Versionsprüfung mit `hello { client_version, protocol: 1 }` → `{ server_version, protocol, owner }`; andere Protokollversion: Verbindung wird beendet, die App zeigt „Dienst hat eine andere Version“.
+- JSON-RPC 2.0, eine Nachricht je Zeile (UTF-8, `\n`), höchstens 1 MB je Nachricht an den Dienst; Antworten und Benachrichtigungen bis 16 MB (eine größere Antwort wird zum Fehler `io`). Versionsprüfung mit `hello { client_version, protocol: 1 }` → `{ server_version, protocol, owner }`; andere Protokollversion: Verbindung wird beendet, die App zeigt „Dienst hat eine andere Version“.
+- **Verbindung:** Die erste Nachricht ist `hello`; auf jede andere antwortet der Dienst mit `invalid-params` und schließt die Verbindung. Nennt `hello` ein anderes Protokoll, antwortet er mit seinem und schließt. Aufrufe einer Verbindung laufen nacheinander. Nach `subscribe` (Antwort `{}`) trägt die Verbindung nur noch Benachrichtigungen, der Dienst liest dort nichts mehr; Aufrufe gehen über eine weitere Verbindung. Eine Zeile über 1 MB oder eine, die kein JSON ist, beantwortet er mit `-32700` und schließt. JSON-RPC-Codes: `-32700` Zeile nicht lesbar, `-32600` keine gültige Anfrage, `-32601` unbekannte Methode, `-32602` falsche Parameter (`data.code` = `invalid-params`), `-32000` alle Fehler der Methoden (mit `data.code`, bei `invalid-config` auch `data.findings`). Benachrichtigungen sind JSON-RPC-Notifications ohne `id`.
+- **Adressen:** wie 9.2. Für den Benutzer unter Windows `\\.\pipe\spork-imposer-hotfolder-<Benutzername>`; unter Linux ohne `XDG_RUNTIME_DIR` `<Datenordner>/spork-imposer/run/hotfolder.sock`; unter macOS ohne `TMPDIR` ebenso. `--address` setzt eine andere (Tests, mehrere Konfigurationen eines Benutzers). Antwortet an der Adresse schon ein Dienst, startet der zweite nicht (`E_HF_IO`, „Adresse belegt“); eine verwaiste Socket-Datei wird ersetzt, eine andere Datei an ihrer Stelle nicht.
+- **Zugriffsschutz:** Unix: Der Ordner des Sockets gehört dem Prozess und bekommt `0700` (Benutzer) bzw. `0770` (Dienst), der Socket `0600` bzw. `0660`. Die Gruppe ist die des Dienstprozesses (`Group=spork-imposer` in der Unit, M12d3). Gehört der Ordner einem anderen Konto, startet der Dienst nicht. Windows: DACL `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)` (System, Administratoren, Besitzer), die erste Instanz exklusiv (`FILE_FLAG_FIRST_PIPE_INSTANCE`, gegen eine fremde Pipe gleichen Namens), entfernte Clients abgelehnt (`PIPE_REJECT_REMOTE_CLIENTS`). Die Gruppe „Spork Imposer Operators“ kommt mit dem Windows-Dienst dazu (M12d3).
+- **Ende:** Strg+C, SIGTERM oder das Konsolen-Ereignis unter Windows schließen den IPC-Server, beenden die Laufzeit (laufende Versuche werden beim nächsten Start wiederholt, 5.5), löschen die Socket-Datei und enden mit Code 0. Offene Verbindungen enden mit dem Prozess; Aufrufe danach bekommen `unavailable`.
 - Methoden:
 | Methode | Antwort | Zweck |
 |---|---|---|
@@ -253,7 +257,7 @@ Zugriff auf Socket und Pipe: nur das Dienstkonto und die Gruppe `spork-imposer` 
 
 ### 10.2 Protokolle
 - Je Auftrag eine Textdatei `<state_dir>/logs/<hotfolder>/<JJJJ-MM-TT>/<job>.log` in `language`: Eingänge (Namen, Größen), Vorlage, Parameter mit Herkunft (Sidecar, Dateiname, Hotfolder, Vorlage), Aufruf der CLI ohne Passwortdatei-Inhalt, Meldungen der CLI (Code, Text, Ort), Ausgaben, Nachaktionen, Dauer. Das Fehlerprotokoll `<name>.error.txt` im `error_dir` ist eine Kopie davon (ohne die Zeilen der Aktionen, die erst danach laufen). Der Tag ist der Tag, an dem der Auftrag stabil wurde (UTC). Bei variablen Daten fehlen Meldungstexte und Werte.
-- Dienstprotokoll über `tracing` (rotierend, `<state_dir>/logs/service.log`, 10 × 10 MB).
+- Dienstprotokoll über `tracing` (rotierend, `<state_dir>/logs/service.log`, 10 × 10 MB; im Vordergrund zusätzlich auf stderr): Start (Version, Konfiguration, Adresse), Ende, Verbindungen (ohne Inhalte), Zustände der Aufträge (Hotfolder, Kennung, Zustand, Fehlercode), Warnungen der Laufzeit. Ohne Parameterwerte und Dateiinhalte.
 - Verboten in allen Protokollen: Umgebungsvariablen, Passwörter, Webhook-Kopfwerte, Inhalte von Datensätzen.
 
 ## 11. Statusanzeige

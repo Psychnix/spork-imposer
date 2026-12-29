@@ -69,8 +69,8 @@ Laden mit Migration (Code 2 bei Lesefehlern), `validate`, Bibliotheksprüfungen 
 ### `spork schema [job|template|asset|session|hotfolders|sidecar]`
 Gibt das JSON-Schema aus (dieselbe Funktion wie `cargo xtask gen-schema`, dafür nach `spork-model::schema` verschoben). `session` gibt das Schema der Sitzungsnachrichten aus (`Request`, `Message`, `Recording`; `schema/session.schema.json`). `hotfolders` und `sidecar` kommen mit M12 (Code 2 mit Hinweis).
 
-### `spork hotfolder run <hotfolders.toml>`
-Kommt mit M12 (Code 2 mit Hinweis).
+### `spork hotfolder run [<hotfolders.toml>] [--address <adresse>]`
+Führt die Hotfolder der Konfiguration im Vordergrund aus, mit IPC-Server an der Adresse des Benutzers (Spec `hotfolder` 9.2, 10.1), bis Strg+C oder SIGTERM. `--library-dir` und `--no-user-library` gelten auch für die Aufträge. Exit-Codes: 0 sauber beendet, 1 Konfiguration mit Fehlern (die Befunde auf stderr bzw. in `--json`), 3 Adresse belegt oder Konfiguration schon in Betrieb (`E_HF_OWNED`).
 
 ## 4 JSON-Ausgabe
 ```json

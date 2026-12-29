@@ -419,6 +419,26 @@ fn resolve<'a, T>(
     })
 }
 
+/// The user folder of the library: `<data folder>/spork-imposer/library`, where the data
+/// folder is `$XDG_DATA_HOME` or `~/.local/share` (Linux), `~/Library/Application Support`
+/// (macOS) or `%APPDATA%` (Windows). `None` when the home folder is unknown.
+#[must_use]
+pub fn user_dir() -> Option<PathBuf> {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(windows) {
+        var("APPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library").join("Application Support")
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local").join("share")))?
+    };
+    Some(base.join("spork-imposer").join("library"))
+}
+
 /// Folder of an asset kind inside a library root.
 #[must_use]
 pub fn kind_dir(kind: AssetKind) -> &'static str {

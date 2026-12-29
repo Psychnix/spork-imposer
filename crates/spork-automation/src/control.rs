@@ -441,6 +441,8 @@ impl Shared {
 struct Inner {
     config: Config,
     handle: Option<RuntimeHandle>,
+    /// Set by [`Service::halt`]: nothing starts the runtime again.
+    halted: bool,
 }
 
 /// A runtime with its configuration file: answers [`AutomationClient`] in the process and
@@ -501,12 +503,20 @@ impl Service {
             inner: Mutex::new(Inner {
                 config: config.clone(),
                 handle: None,
+                halted: false,
             }),
             shared,
         };
         let handle = service.run(config, &text).map_err(|f| vec![f])?;
         lock(&service.inner).handle = Some(handle);
         Ok(service)
+    }
+
+    /// The state folder of the running configuration (spec 3.1).
+    #[must_use]
+    pub fn current_state_dir(&self) -> PathBuf {
+        let inner = lock(&self.inner);
+        self.state_dir(&inner.config)
     }
 
     fn state_dir(&self, config: &Config) -> PathBuf {
@@ -541,7 +551,8 @@ impl Service {
                 shared.send(&Notification::StatusChanged { status });
             }
         });
-        let mut options = self.options.runtime.clone();
+        // `cli` of the configuration wins over the program next to the service (spec 3.2).
+        let mut options = self.runtime_for(&config);
         options.listener = Some(listener);
         let handle = runtime::start(config, options)?;
         lock(&self.shared.base).owner = read_owner(&state_dir);
@@ -550,7 +561,18 @@ impl Service {
 
     /// Ends the runtime (spec 5.5: running attempts are tried again at the next start).
     pub fn stop(self) {
-        if let Some(handle) = lock(&self.inner).handle.take() {
+        self.halt();
+    }
+
+    /// Ends the runtime of a shared service (the IPC server holds it too); calls after this
+    /// answer `unavailable`.
+    pub fn halt(&self) {
+        let handle = {
+            let mut inner = lock(&self.inner);
+            inner.halted = true;
+            inner.handle.take()
+        };
+        if let Some(handle) = handle {
             handle.stop();
         }
     }
@@ -585,6 +607,16 @@ impl Service {
                 format!("{name} is disabled"),
             ))
         }
+    }
+
+    /// The runtime options with the `cli` of `config` (spec 3.2).
+    fn runtime_for(&self, config: &Config) -> RuntimeOptions {
+        let mut options = self.options.runtime.clone();
+        if !config.service.cli.as_os_str().is_empty() {
+            options.cli =
+                std::path::absolute(&config.service.cli).unwrap_or(config.service.cli.clone());
+        }
+        options
     }
 
     fn config_and_state(&self) -> (Config, PathBuf) {
@@ -736,6 +768,12 @@ impl AutomationClient for Service {
 
     fn save_config(&self, toml: &str, base_hash: &str) -> Result<Saved, ControlError> {
         let mut inner = lock(&self.inner);
+        if inner.halted {
+            return Err(ControlError::new(
+                ErrorCode::Unavailable,
+                "the runtime does not run",
+            ));
+        }
         let current =
             fs::read_to_string(&self.options.config_path).map_err(|e| ControlError::io(&e))?;
         if text_hash(&current) != base_hash {
@@ -832,9 +870,13 @@ impl AutomationClient for Service {
         let (outputs, output_error) = if candidate {
             let now = self.options.runtime.clock.now_unix();
             match runtime::plan_spec(folder, &input_dir, vec![path.clone()], now) {
-                Ok(spec) => {
-                    planned_outputs(&self.options.runtime, &config, &state_dir, folder, &spec)
-                }
+                Ok(spec) => planned_outputs(
+                    &self.runtime_for(&config),
+                    &config,
+                    &state_dir,
+                    folder,
+                    &spec,
+                ),
                 Err(finding) => (None, serde_json::to_value(&finding).ok()),
             }
         } else {
