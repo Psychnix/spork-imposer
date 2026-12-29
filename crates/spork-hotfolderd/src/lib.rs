@@ -246,6 +246,14 @@ fn state_dir_of(path: &Path, default: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The folder of `service.log`: the state folder of the configuration. When the file cannot
+/// be read and nothing goes to stderr (a service), the default state folder, so the reason
+/// the service stops is written somewhere.
+fn log_dir(options: &RunOptions, default: &Path) -> Option<PathBuf> {
+    state_dir_of(&options.config, default)
+        .or_else(|| (!options.log_to_stderr).then(|| default.to_path_buf()))
+}
+
 /// Reads and checks the configuration file without side effects.
 fn precheck(path: &Path, validate: &Validator) -> Result<(), RunError> {
     let text =
@@ -295,8 +303,10 @@ pub fn run_until(
     };
     let default_state = default_state_dir(options.service)
         .ok_or_else(|| RunError::Io("the state folder of the user is unknown".to_owned()))?;
-    let log_dir = state_dir_of(&options.config, &default_state);
-    log::install(log_dir.as_deref(), options.log_to_stderr);
+    log::install(
+        log_dir(options, &default_state).as_deref(),
+        options.log_to_stderr,
+    );
 
     let access = if options.service {
         Access::Service
@@ -477,6 +487,37 @@ pub fn status(address: Option<Address>) -> Result<Found, RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_logs_to_the_default_state_folder_when_its_configuration_is_unreadable() {
+        let root = tempfile::tempdir().expect("temp");
+        let default = root.path().join("state");
+        let mut options = RunOptions {
+            config: root.path().join("missing.toml"),
+            service: true,
+            address: Address::new("h.sock"),
+            cli: PathBuf::from("spork"),
+            library_dirs: Vec::new(),
+            no_user_library: true,
+            log_to_stderr: false,
+        };
+        assert_eq!(log_dir(&options, &default), Some(default.clone()));
+        fs::write(&options.config, "schema_version = ").expect("write");
+        assert_eq!(log_dir(&options, &default), Some(default.clone()));
+        // In the foreground the reason goes to stderr; no folder is made for it.
+        options.log_to_stderr = true;
+        assert_eq!(log_dir(&options, &default), None);
+        let own = root.path().join("own");
+        fs::write(
+            &options.config,
+            format!(
+                "schema_version = 1\n[service]\nstate_dir = '{}'\n",
+                own.display()
+            ),
+        )
+        .expect("write");
+        assert_eq!(log_dir(&options, &default), Some(own));
+    }
 
     #[test]
     fn jobs_get_absolute_library_folders() {

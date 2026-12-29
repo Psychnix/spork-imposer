@@ -11,7 +11,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::mpsc::channel;
 use std::thread;
@@ -178,6 +178,55 @@ fn protect_folder(folder: &Path, sddl: &str) -> Result<(), RunError> {
     result
 }
 
+/// Description, delayed start, service SID and restart after failures.
+fn configure(service: &windows_service::service::Service) -> Result<(), RunError> {
+    service
+        .set_description(DESCRIPTION)
+        .map_err(|e| scm_error("description", &e))?;
+    service
+        .set_delayed_auto_start(true)
+        .map_err(|e| scm_error("delayed start", &e))?;
+    service
+        .set_config_service_sid_info(ServiceSidType::Unrestricted)
+        .map_err(|e| scm_error("service SID", &e))?;
+    let restart = ServiceAction {
+        action_type: ServiceActionType::Restart,
+        delay: Duration::from_secs(60),
+    };
+    service
+        .update_failure_actions(ServiceFailureActions {
+            reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 3600)),
+            reboot_msg: None,
+            command: None,
+            actions: Some(vec![restart; 3]),
+        })
+        .map_err(|e| scm_error("restart after failures", &e))?;
+    // The service also counts as failed when it stops with an error code (configuration,
+    // owner lock), not only when it crashes.
+    service
+        .set_failure_actions_on_non_crash_failures(true)
+        .map_err(|e| scm_error("restart after failures", &e))?;
+    Ok(())
+}
+
+/// The operators group and the data folder with its rights; returns the configuration path.
+fn prepare_data() -> Result<PathBuf, RunError> {
+    create_operators_group()?;
+    let config =
+        default_config(true).ok_or_else(|| RunError::Io("%ProgramData% is not set".to_owned()))?;
+    let state = default_state_dir(true)
+        .ok_or_else(|| RunError::Io("%ProgramData% is not set".to_owned()))?;
+    let data = config
+        .parent()
+        .ok_or_else(|| RunError::Io("no data folder".to_owned()))?;
+    fs::create_dir_all(&state).map_err(|e| RunError::Io(format!("{}: {e}", state.display())))?;
+    let service_sid = account_sid(&format!(r"NT SERVICE\{SERVICE_NAME}"))
+        .ok_or_else(|| RunError::Io("the service SID is unknown".to_owned()))?;
+    let operators = account_sid(OPERATORS_GROUP);
+    protect_folder(data, &folder_sddl(&service_sid, operators.as_deref()))?;
+    Ok(config)
+}
+
 /// Installs the service (as administrator): automatic delayed start, `LocalService`, its own
 /// service SID, restart after a failure, the operators group and the data folder.
 ///
@@ -206,50 +255,19 @@ pub fn install() -> Result<String, RunError> {
     let service = manager
         .create_service(
             &info,
-            ServiceAccess::CHANGE_CONFIG | ServiceAccess::QUERY_STATUS,
+            // Restart actions need START on the handle (ChangeServiceConfig2W); DELETE takes
+            // the service away again when a later step fails.
+            ServiceAccess::CHANGE_CONFIG
+                | ServiceAccess::QUERY_STATUS
+                | ServiceAccess::START
+                | ServiceAccess::DELETE,
         )
         .map_err(|e| scm_error("cannot install the service", &e))?;
-    service
-        .set_description(DESCRIPTION)
-        .map_err(|e| scm_error("description", &e))?;
-    service
-        .set_delayed_auto_start(true)
-        .map_err(|e| scm_error("delayed start", &e))?;
-    service
-        .set_config_service_sid_info(ServiceSidType::Unrestricted)
-        .map_err(|e| scm_error("service SID", &e))?;
-    let restart = ServiceAction {
-        action_type: ServiceActionType::Restart,
-        delay: Duration::from_secs(60),
-    };
-    service
-        .update_failure_actions(ServiceFailureActions {
-            reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 3600)),
-            reboot_msg: None,
-            command: None,
-            actions: Some(vec![restart; 3]),
-        })
-        .map_err(|e| scm_error("restart after failures", &e))?;
-    // The service also counts as failed when it stops with an error code (configuration,
-    // owner lock), not only when it crashes.
-    service
-        .set_failure_actions_on_non_crash_failures(true)
-        .map_err(|e| scm_error("restart after failures", &e))?;
-
-    create_operators_group()?;
-    let config =
-        default_config(true).ok_or_else(|| RunError::Io("%ProgramData% is not set".to_owned()))?;
-    let state = default_state_dir(true)
-        .ok_or_else(|| RunError::Io("%ProgramData% is not set".to_owned()))?;
-    let data = config
-        .parent()
-        .ok_or_else(|| RunError::Io("no data folder".to_owned()))?;
-    fs::create_dir_all(&state).map_err(|e| RunError::Io(format!("{}: {e}", state.display())))?;
-    let service_sid = account_sid(&format!(r"NT SERVICE\{SERVICE_NAME}"))
-        .ok_or_else(|| RunError::Io("the service SID is unknown".to_owned()))?;
-    let operators = account_sid(OPERATORS_GROUP);
-    protect_folder(data, &folder_sddl(&service_sid, operators.as_deref()))?;
-
+    let config = configure(&service)
+        .and_then(|()| prepare_data())
+        .inspect_err(|_| {
+            let _ = service.delete();
+        })?;
     let mut text = format!(
         "Installed the service {SERVICE_NAME} ({DISPLAY_NAME}).\n\
          Configuration: {}\nControl address: {}\n",
