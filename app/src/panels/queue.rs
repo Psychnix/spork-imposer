@@ -84,6 +84,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 rows.len(),
                 current,
                 &|at| common::inputs(texts, &rows[at].entry),
+                &|at| format!("{}/{}", rows[at].hotfolder, rows[at].entry.job),
                 &mut |ui, at| {
                     let row = &rows[at];
                     ui.label(&row.hotfolder);

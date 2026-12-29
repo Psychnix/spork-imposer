@@ -181,6 +181,7 @@ pub fn table(
     rows: usize,
     current: Option<usize>,
     first: &dyn Fn(usize) -> String,
+    key: &dyn Fn(usize) -> String,
     cells: &mut dyn FnMut(&mut Ui, usize),
 ) -> Picked {
     let mut picked = Picked::default();
@@ -204,7 +205,14 @@ pub fn table(
                     ui.end_row();
                     for at in 0..rows {
                         let text = first(at);
-                        let response = ui.selectable_label(current == Some(at), &text);
+                        // The row's widget is keyed by what it shows, not by its place: a
+                        // notification that moves rows keeps focus on the same job.
+                        // An explicit id: a child id of `push_id` still counts its place.
+                        let response = ui
+                            .scope_builder(UiBuilder::new().scope_id(id.with(key(at))), |ui| {
+                                ui.selectable_label(current == Some(at), &text)
+                            })
+                            .inner;
                         if focus_to == Some(at) {
                             response.request_focus();
                         }

@@ -364,6 +364,36 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn reload_asks_again_for_the_details_that_failed() {
+        let board = board();
+        let (_script, mut link, ctx, now) = connected(&board);
+        link.ask(
+            &ctx,
+            Ask::Job {
+                hotfolder: "a".to_owned(),
+                job: "late".to_owned(),
+            },
+        );
+        frames(&mut link, &ctx, now, true, |l| {
+            l.failure(Kind::Job).is_some()
+        });
+        board.rows.lock().unwrap().push(row(
+            "a",
+            line(
+                9,
+                "2026-12-29T11:00:00Z",
+                "late",
+                JobState::Waiting,
+                &["late.pdf"],
+            ),
+        ));
+        link.reload(&ctx);
+        frames(&mut link, &ctx, now, true, |l| l.desk().detail.is_some());
+        assert_eq!(link.desk().detail.as_ref().unwrap().job, "late");
+        assert!(link.failure(Kind::Job).is_none());
+    }
+
+    #[test]
     fn an_action_reports_its_result_and_a_lost_link_forgets_the_desk() {
         let board = board();
         let (script, mut link, ctx, now) = connected(&board);

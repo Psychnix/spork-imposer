@@ -279,6 +279,44 @@ error_dir = "/hot/flyer/error"
     }
 
     #[test]
+    fn a_job_that_comes_ahead_of_the_chosen_one_does_not_change_the_choice() {
+        let (board, script, mut h) = opened();
+        h.get_by_label("new.pdf").click();
+        h.run_steps(3);
+        let newer = line(
+            3,
+            "2026-12-29T11:00:00Z",
+            "j3",
+            JobState::Waiting,
+            &["newer.pdf"],
+        );
+        board.rows.lock().unwrap().push(row("flyer", newer.clone()));
+        script.send(spork_automation::control::Notification::JobChanged {
+            hotfolder: "flyer".to_owned(),
+            entry: Box::new(newer),
+        });
+        settle(&mut h, |s| {
+            s.automation()
+                .desk()
+                .queue
+                .as_ref()
+                .is_some_and(|q| q.len() == 2)
+        });
+        h.run_steps(3);
+        h.key_press(egui::Key::Delete);
+        h.run_steps(3);
+        h.get_by_label("Cancel job").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c.starts_with("cancel"))
+        });
+        assert!(
+            board.calls().iter().any(|c| c == "cancel flyer j2"),
+            "{:?}",
+            board.calls()
+        );
+    }
+
+    #[test]
     fn the_log_shows_the_details_of_a_failed_job_and_tries_it_again() {
         let (board, _script, mut h) = opened();
         h.get_by_label("Log").click();

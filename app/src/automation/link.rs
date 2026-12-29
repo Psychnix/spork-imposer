@@ -772,6 +772,9 @@ impl Link {
         if self.desk.stats.is_some() {
             self.ask(ctx, Ask::Stats);
         }
+        if let Some((hotfolder, job)) = self.wanted_job.clone() {
+            self.ask(ctx, Ask::Job { hotfolder, job });
+        }
     }
 
     /// What the panels show.

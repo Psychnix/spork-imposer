@@ -123,6 +123,7 @@ fn jobs(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 rows.len(),
                 current,
                 &|at| common::local_time(&rows[at].entry.at),
+                &|at| format!("{}/{}", rows[at].hotfolder, rows[at].entry.job),
                 &mut |ui, at| {
                     let row = rows[at];
                     let entry = &row.entry;
@@ -154,7 +155,12 @@ fn jobs(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let chosen = picked.row.or(picked.open);
     if let Some(at) = chosen {
         let key = (rows[at].hotfolder.clone(), rows[at].entry.job.clone());
-        if local.chosen.as_ref() != Some(&key) || picked.open.is_some() {
+        let missing = !link.asking(Kind::Job)
+            && !desk
+                .detail
+                .as_ref()
+                .is_some_and(|d| d.hotfolder == key.0 && d.job == key.1);
+        if local.chosen.as_ref() != Some(&key) || picked.open.is_some() || missing {
             out.push(Out::Automation(Ask::Job {
                 hotfolder: key.0.clone(),
                 job: key.1.clone(),
@@ -463,6 +469,7 @@ fn stats(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 &headers,
                 rows.len(),
                 None,
+                &|at| rows[at].name.clone(),
                 &|at| rows[at].name.clone(),
                 &mut |ui, at| {
                     let row = &rows[at];

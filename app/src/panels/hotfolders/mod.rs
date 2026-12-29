@@ -153,6 +153,7 @@ fn list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 rows.len(),
                 current,
                 &|at| rows[at].name.clone(),
+                &|at| rows[at].name.clone(),
                 &mut |ui, at| {
                     let row = &rows[at];
                     let (key, icon, colour) = common::folder_state(row.enabled, row.state, t);
