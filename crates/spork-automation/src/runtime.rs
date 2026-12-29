@@ -1286,6 +1286,18 @@ impl Runtime {
                 return Err(not_allowed(format!("{name} is in the input folder")));
             }
         }
+        // A move of the failed job still pending would take a restored file back to the error
+        // folder: the retry waits until it is done.
+        let pending: BTreeSet<&PathBuf> = folder
+            .leftovers
+            .iter()
+            .flat_map(|l| l.inputs.iter().map(|(path, _)| path).chain(&l.extras))
+            .collect();
+        for (_, name) in inputs.iter().chain(&extras) {
+            if pending.contains(&folder.input_dir.join(name)) {
+                return Err(not_allowed(format!("{name} is still being moved")));
+            }
+        }
         let new_id = new_job_id();
         // Journaled first: a restart before the new job is made keeps the inputs in the
         // input folder for it, instead of finishing an error move.
