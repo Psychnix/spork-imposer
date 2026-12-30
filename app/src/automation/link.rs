@@ -508,6 +508,10 @@ impl Link {
         self.failures.clear();
         self.held.clear();
         self.wanted_job = None;
+        // The answer of a save on the lost connection is dropped: the draft may be saved again.
+        if let Some(rules) = self.rules.as_mut() {
+            rules.saving = false;
+        }
     }
 
     /// Takes a notification of the connection in use.
@@ -796,6 +800,9 @@ impl Link {
         let Some(rules) = self.rules.as_mut() else {
             return;
         };
+        if rules.saving {
+            return;
+        }
         let saved = Rules::read(rules.base.clone()).is_some_and(|r| r.position(name).is_some());
         if !saved {
             if let Some(at) = rules.position(name) {
@@ -804,7 +811,7 @@ impl Link {
             }
             return;
         }
-        if rules.saving || self.live.is_none() {
+        if self.live.is_none() {
             return;
         }
         match rules.without(name) {

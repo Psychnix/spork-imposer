@@ -257,6 +257,9 @@ impl Rules {
 
     /// Puts the edited fields of the hot folder at `at` into the draft, if they changed.
     pub fn replace(&mut self, at: usize, config: HotfolderConfig, now: Instant) {
+        if self.saving {
+            return;
+        }
         let Some(entry) = self.entries.get_mut(at) else {
             return;
         };
@@ -279,8 +282,12 @@ impl Rules {
         }
     }
 
-    /// The chosen hot folder, to be edited; a change starts the delay of the check.
+    /// The chosen hot folder, to be edited; a change starts the delay of the check. None while
+    /// a save is on its way: its answer becomes the draft, so a change meanwhile would be lost.
     pub fn edit(&mut self, now: Instant) -> Option<&mut HotfolderConfig> {
+        if self.saving {
+            return None;
+        }
         let at = self.chosen?;
         self.changed(now);
         self.entries.get_mut(at).map(|e| &mut e.config)
@@ -292,8 +299,11 @@ impl Rules {
         self.conflict = false;
     }
 
-    /// Adds a new hot folder with the defaults of spec 3.2 and chooses it.
-    pub fn add(&mut self, now: Instant) -> usize {
+    /// Adds a new hot folder with the defaults of spec 3.2 and chooses it (not while saving).
+    pub fn add(&mut self, now: Instant) -> Option<usize> {
+        if self.saving {
+            return None;
+        }
         let name = self.free_name("hotfolder");
         self.entries.push(Edited {
             origin: None,
@@ -302,11 +312,14 @@ impl Rules {
         self.changed(now);
         let at = self.entries.len() - 1;
         self.chosen = Some(at);
-        at
+        Some(at)
     }
 
     /// Adds a copy of the hot folder at `at` under a free name, right below it, and chooses it.
     pub fn duplicate(&mut self, at: usize, now: Instant) -> Option<usize> {
+        if self.saving {
+            return None;
+        }
         let mut config = self.entries.get(at)?.config.clone();
         config.name = self.free_name(&format!("{}-copy", config.name));
         self.entries.insert(

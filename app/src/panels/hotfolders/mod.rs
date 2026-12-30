@@ -125,7 +125,7 @@ fn list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         ui.add_space(space::S2);
     }
     let rows = &live.status.hotfolders;
-    let editable = link.rules().is_some();
+    let editable = link.rules().is_some_and(|r| !r.saving);
     if rows.is_empty() {
         common::note(ui, t, &texts.get("ui-hotfolder-none"));
         ui.vertical_centered(|ui| {

@@ -82,7 +82,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 return;
             };
             let mut config = rules.entries[at].config.clone();
-            form(ui, env, rules, &mut config, &mut local, out);
+            // The answer of a save becomes the draft: no changes while it is on its way.
+            ui.add_enabled_ui(!rules.saving, |ui| {
+                form(ui, env, rules, &mut config, &mut local, out);
+            });
             if config != rules.entries[at].config {
                 out.push(Out::Rules(RulesOp::Replace(at, Box::new(config))));
             }
@@ -120,7 +123,13 @@ fn head(ui: &mut Ui, env: &Env<'_>, rules: &Rules, out: &mut Vec<Out>) {
                     }
                 }
             });
-        if ui.button(texts.get("ui-hotfolder-new")).clicked() {
+        if ui
+            .add_enabled(
+                !rules.saving,
+                egui::Button::new(texts.get("ui-hotfolder-new")),
+            )
+            .clicked()
+        {
             out.push(Out::Rules(RulesOp::New));
         }
     });

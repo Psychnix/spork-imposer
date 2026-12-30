@@ -773,6 +773,22 @@ error_dir = "/hot/a/error"
         );
     }
 
+    #[test]
+    fn a_save_lost_with_its_connection_can_be_made_again() {
+        let board = board();
+        let (script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/kept".into();
+        // A save on its way when the connection ends: its answer is dropped.
+        rules.saving = true;
+        script.end();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_none());
+        let rules = link.rules().unwrap();
+        assert!(!rules.saving);
+        assert!(rules.dirty());
+    }
+
     fn desk_stamp(at: Timestamp) -> String {
         crate::automation::desk::stamp(at)
     }

@@ -69,10 +69,10 @@ fn an_edit_makes_the_draft_dirty_and_is_checked_after_the_delay() {
 fn new_and_duplicate_take_free_names_and_choose_the_new_entry() {
     let mut rules = rules();
     let now = Instant::now();
-    assert_eq!(rules.add(now), 1);
+    assert_eq!(rules.add(now), Some(1));
     assert_eq!(rules.entries[1].config.name, "hotfolder");
     assert_eq!(rules.entries[1].origin, None);
-    assert_eq!(rules.add(now), 2);
+    assert_eq!(rules.add(now), Some(2));
     assert_eq!(rules.entries[2].config.name, "hotfolder-2");
     assert_eq!(rules.duplicate(0, now), Some(1));
     assert_eq!(rules.entries[1].config.name, "flyer-copy");
@@ -217,4 +217,23 @@ fn findings_belong_to_the_field_and_the_fields_below_it() {
     assert_eq!(rules.field_findings("params").count(), 1);
     assert_eq!(rules.field_findings("post_actions").count(), 1);
     assert_eq!(rules.field_findings("input_dir").count(), 0);
+}
+
+#[test]
+fn the_draft_takes_no_changes_while_a_save_is_on_its_way() {
+    let now = Instant::now();
+    let mut rules = rules();
+    rules.chosen = Some(0);
+    rules.saving = true;
+    let before = rules.entries.clone();
+    assert!(rules.edit(now).is_none());
+    assert_eq!(rules.add(now), None);
+    assert_eq!(rules.duplicate(0, now), None);
+    let mut changed = rules.entries[0].config.clone();
+    changed.input_dir = PathBuf::from("/elsewhere");
+    rules.replace(0, changed, now);
+    rules.set_dir(Dir::Output, PathBuf::from("/elsewhere"), now);
+    assert_eq!(rules.entries, before);
+    assert!(!rules.dirty());
+    assert!(rules.changed_at.is_none());
 }
