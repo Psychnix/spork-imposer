@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The draft of the rule editor (`hotfolder.md` 12.2): the hot folders of the configuration as
+//! they are being edited, the findings of their last check, the test of a file and the state of
+//! saving.
+//!
+//! The draft is written back with [`write_hotfolders`], so the parts of the file that the editor
+//! did not touch keep their text.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use spork_automation::Finding;
+use spork_automation::config::{self, Done, Edited, HotfolderConfig, write_hotfolders};
+use spork_automation::control::{ConfigText, FileTest};
+
+/// How long the editor waits after a change before it checks the draft (12.2: 300 ms).
+pub const CHECK_DELAY: Duration = Duration::from_millis(300);
+
+/// The longest name of a hot folder (`[a-z0-9_-]{1,40}`).
+const NAME_LENGTH: usize = 40;
+
+/// A folder of a hot folder that the system dialog can choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    /// `input_dir`.
+    Input,
+    /// `output_dir`.
+    Output,
+    /// `error_dir`.
+    Error,
+    /// The folder of `done = { dir = … }`.
+    Done,
+}
+
+/// What the rule editor and the hot folder list ask the shell for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RulesOp {
+    /// Show this hot folder in the editor.
+    Choose(String),
+    /// A new hot folder with the defaults ("Neu").
+    New,
+    /// A copy of this hot folder ("Duplizieren").
+    Duplicate(String),
+    /// Delete this hot folder from the configuration (after the question).
+    Delete(String),
+    /// The edited fields of the hot folder at this place of the draft.
+    Replace(usize, Box<HotfolderConfig>),
+    /// Save the draft.
+    Save,
+    /// Throw the changes away ("Verwerfen", and "Neu laden" after a conflict).
+    Discard,
+    /// Keep the draft after a conflict ("Entwurf behalten").
+    Keep,
+    /// The path in the field "Datei testen".
+    TestPath(String),
+    /// Test the file of that field with the chosen hot folder.
+    Test,
+    /// Choose the file to test in the system dialog.
+    PickTest,
+    /// Choose a folder of the chosen hot folder in the system dialog.
+    PickDir(Dir),
+}
+
+/// The draft of the rule editor.
+#[derive(Clone, Debug)]
+pub struct Rules {
+    /// The configuration the draft started from; its hash is the `base_hash` of saving.
+    pub base: ConfigText,
+    /// The hot folders as they are being edited.
+    pub entries: Vec<Edited>,
+    /// The hot folder shown in the editor.
+    pub chosen: Option<usize>,
+    /// The findings of the last check, with the text they belong to.
+    pub checked: Option<(String, Vec<Finding>)>,
+    /// When the draft was changed last and not checked since.
+    pub changed_at: Option<Instant>,
+    /// A newer configuration that arrived while the draft had changes; "Entwurf behalten"
+    /// builds on it.
+    pub newer: Option<ConfigText>,
+    /// Saving was refused because the file changed in the meantime.
+    pub conflict: bool,
+    /// The draft is being saved.
+    pub saving: bool,
+    /// Why the last save failed, other than a conflict.
+    pub refused: Option<String>,
+    /// The path in the field "Datei testen".
+    pub test_path: String,
+    /// The answer to the last test of a file, for the hot folder it was asked for.
+    pub test: Option<(String, Result<FileTest, String>)>,
+}
+
+impl Rules {
+    /// The draft of a configuration; `None` if its text cannot be read.
+    #[must_use]
+    pub fn read(base: ConfigText) -> Option<Self> {
+        let entries = config::parse(&base.toml)
+            .ok()?
+            .hotfolders
+            .into_iter()
+            .enumerate()
+            .map(|(at, config)| Edited {
+                origin: Some(at),
+                config,
+            })
+            .collect();
+        Some(Self {
+            base,
+            entries,
+            chosen: None,
+            checked: None,
+            changed_at: None,
+            newer: None,
+            conflict: false,
+            saving: false,
+            refused: None,
+            test_path: String::new(),
+            test: None,
+        })
+    }
+
+    /// Takes a configuration that was read again: a draft without changes follows it, one with
+    /// changes keeps them and notes that the file moved on. The chosen hot folder stays chosen
+    /// by its name.
+    pub fn adopt(slot: &mut Option<Self>, base: ConfigText) {
+        if let Some(rules) = slot.as_mut()
+            && (rules.dirty() || rules.saving)
+        {
+            rules.newer = (rules.base.hash != base.hash).then_some(base);
+            return;
+        }
+        let chosen = slot
+            .as_ref()
+            .and_then(|r| r.chosen_name().map(str::to_owned));
+        let test = slot.as_mut().and_then(|r| r.test.take());
+        let test_path = slot
+            .as_mut()
+            .map(|r| std::mem::take(&mut r.test_path))
+            .unwrap_or_default();
+        *slot = Self::read(base);
+        if let Some(rules) = slot.as_mut() {
+            rules.chosen = chosen.and_then(|name| rules.position(&name));
+            rules.test = test;
+            rules.test_path = test_path;
+        }
+    }
+
+    /// Keeps the draft after a conflict: it is saved over the newer file next time.
+    pub fn keep(&mut self, now: Instant) {
+        if let Some(newer) = self.newer.take() {
+            self.base = newer;
+        }
+        self.conflict = false;
+        self.changed(now);
+    }
+
+    /// Throws the changes away: the draft is the saved configuration again, with the same hot
+    /// folder chosen.
+    pub fn discard(slot: &mut Option<Self>) {
+        let Some(rules) = slot.as_mut() else {
+            return;
+        };
+        let base = rules.newer.take().unwrap_or_else(|| rules.base.clone());
+        // Saving and changes no longer hold the draft back.
+        rules.saving = false;
+        rules.entries = Self::read(rules.base.clone())
+            .map(|r| r.entries)
+            .unwrap_or_default();
+        rules.changed_at = None;
+        Self::adopt(slot, base);
+    }
+
+    /// Takes a saved configuration: the draft is the saved text now. With `deleted`, only that
+    /// hot folder was saved away and the rest of the draft stays as it was.
+    pub fn saved(
+        &mut self,
+        toml: String,
+        hash: String,
+        findings: Vec<Finding>,
+        deleted: Option<&str>,
+    ) {
+        let base = ConfigText {
+            toml: toml.clone(),
+            hash,
+            base_dir: self.base.base_dir.clone(),
+        };
+        self.saving = false;
+        self.conflict = false;
+        self.refused = None;
+        self.newer = None;
+        if let Some(name) = deleted {
+            let gone = Self::read(self.base.clone()).and_then(|old| old.position(name));
+            if let Some(at) = self.position(name) {
+                self.remove(at);
+            }
+            if let Some(gone) = gone {
+                for entry in &mut self.entries {
+                    entry.origin = match entry.origin {
+                        Some(o) if o == gone => None,
+                        Some(o) if o > gone => Some(o - 1),
+                        other => other,
+                    };
+                }
+            }
+            self.base = base;
+            return;
+        }
+        let chosen = self.chosen_name().map(str::to_owned);
+        if let Some(fresh) = Self::read(base) {
+            let test = self.test.take();
+            let test_path = std::mem::take(&mut self.test_path);
+            *self = fresh;
+            self.chosen = chosen.and_then(|name| self.position(&name));
+            self.test = test;
+            self.test_path = test_path;
+            self.checked = Some((toml, findings));
+        }
+    }
+
+    /// The draft as the text of the file.
+    ///
+    /// # Errors
+    /// The finding of [`write_hotfolders`].
+    pub fn text(&self) -> Result<String, Finding> {
+        write_hotfolders(&self.base.toml, &self.entries)
+    }
+
+    /// Whether the draft differs from the configuration it started from.
+    #[must_use]
+    pub fn dirty(&self) -> bool {
+        self.entries.len() != self.origins()
+            || self
+                .entries
+                .iter()
+                .enumerate()
+                .any(|(at, e)| e.origin != Some(at))
+            || self.text().map_or(true, |t| t != self.base.toml)
+    }
+
+    fn origins(&self) -> usize {
+        self.entries.iter().filter(|e| e.origin.is_some()).count()
+    }
+
+    /// The name of the chosen hot folder.
+    #[must_use]
+    pub fn chosen_name(&self) -> Option<&str> {
+        self.chosen
+            .and_then(|at| self.entries.get(at))
+            .map(|e| e.config.name.as_str())
+    }
+
+    /// The place of the hot folder with this name.
+    #[must_use]
+    pub fn position(&self, name: &str) -> Option<usize> {
+        self.entries.iter().position(|e| e.config.name == name)
+    }
+
+    /// Puts the edited fields of the hot folder at `at` into the draft, if they changed.
+    pub fn replace(&mut self, at: usize, config: HotfolderConfig, now: Instant) {
+        let Some(entry) = self.entries.get_mut(at) else {
+            return;
+        };
+        if entry.config != config {
+            entry.config = config;
+            self.changed(now);
+        }
+    }
+
+    /// Sets a folder of the chosen hot folder.
+    pub fn set_dir(&mut self, dir: Dir, path: PathBuf, now: Instant) {
+        let Some(config) = self.edit(now) else {
+            return;
+        };
+        match dir {
+            Dir::Input => config.input_dir = path,
+            Dir::Output => config.output_dir = path,
+            Dir::Error => config.error_dir = path,
+            Dir::Done => config.done = Done::Dir(path),
+        }
+    }
+
+    /// The chosen hot folder, to be edited; a change starts the delay of the check.
+    pub fn edit(&mut self, now: Instant) -> Option<&mut HotfolderConfig> {
+        let at = self.chosen?;
+        self.changed(now);
+        self.entries.get_mut(at).map(|e| &mut e.config)
+    }
+
+    /// Notes a change of the draft.
+    pub fn changed(&mut self, now: Instant) {
+        self.changed_at = Some(now);
+        self.conflict = false;
+    }
+
+    /// Adds a new hot folder with the defaults of spec 3.2 and chooses it.
+    pub fn add(&mut self, now: Instant) -> usize {
+        let name = self.free_name("hotfolder");
+        self.entries.push(Edited {
+            origin: None,
+            config: HotfolderConfig::blank(&name),
+        });
+        self.changed(now);
+        let at = self.entries.len() - 1;
+        self.chosen = Some(at);
+        at
+    }
+
+    /// Adds a copy of the hot folder at `at` under a free name, right below it, and chooses it.
+    pub fn duplicate(&mut self, at: usize, now: Instant) -> Option<usize> {
+        let mut config = self.entries.get(at)?.config.clone();
+        config.name = self.free_name(&format!("{}-copy", config.name));
+        self.entries.insert(
+            at + 1,
+            Edited {
+                origin: None,
+                config,
+            },
+        );
+        self.changed(now);
+        self.chosen = Some(at + 1);
+        Some(at + 1)
+    }
+
+    /// The text of the configuration without the hot folder at `at`, as it was read: deleting
+    /// is saved at once and leaves the rest of the draft alone.
+    ///
+    /// # Errors
+    /// The finding of [`write_hotfolders`].
+    pub fn without(&self, name: &str) -> Result<String, Finding> {
+        let saved: Vec<Edited> = Self::read(self.base.clone())
+            .map(|r| r.entries)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.config.name != name)
+            .collect();
+        write_hotfolders(&self.base.toml, &saved)
+    }
+
+    /// Takes a hot folder out of the draft (after it was deleted from the file, or a new one
+    /// that was never saved).
+    pub fn remove(&mut self, at: usize) {
+        if at >= self.entries.len() {
+            return;
+        }
+        self.entries.remove(at);
+        self.chosen = match self.chosen {
+            Some(c) if c == at => None,
+            Some(c) if c > at => Some(c - 1),
+            other => other,
+        };
+    }
+
+    /// The text to check, once the delay after the last change has passed and the text was not
+    /// checked yet.
+    pub fn due(&mut self, now: Instant) -> Option<String> {
+        let changed = self.changed_at?;
+        if now.duration_since(changed) < CHECK_DELAY {
+            return None;
+        }
+        self.changed_at = None;
+        let text = self.text().ok()?;
+        let fresh = self.checked.as_ref().is_some_and(|(t, _)| *t == text);
+        (!fresh).then_some(text)
+    }
+
+    /// The findings to show: those of the last check if it was of the current draft, else none.
+    #[must_use]
+    pub fn findings(&self) -> &[Finding] {
+        self.checked.as_ref().map_or(&[], |(_, f)| f.as_slice())
+    }
+
+    /// The findings of a field of the chosen hot folder: `field` itself and what lies below it
+    /// (`params.bleed` below `params`, `post_actions[0]` below `post_actions`).
+    pub fn field_findings<'a>(&'a self, field: &'a str) -> impl Iterator<Item = &'a Finding> {
+        let name = self.chosen_name();
+        self.findings().iter().filter(move |f| {
+            name.is_some()
+                && f.hotfolder.as_deref() == name
+                && f.field.as_deref().is_some_and(|got| {
+                    got == field
+                        || got
+                            .strip_prefix(field)
+                            .is_some_and(|rest| rest.starts_with(['.', '[']))
+                })
+        })
+    }
+
+    /// A name that no hot folder of the draft has: `base`, else `base-2`, `base-3` …, at most
+    /// [`NAME_LENGTH`] characters long.
+    fn free_name(&self, base: &str) -> String {
+        let taken = |name: &str| self.entries.iter().any(|e| e.config.name == name);
+        let cut = |name: &str, room: usize| name.chars().take(room).collect::<String>();
+        let first = cut(base, NAME_LENGTH);
+        if !taken(&first) {
+            return first;
+        }
+        (2..)
+            .map(|n| {
+                let suffix = format!("-{n}");
+                format!("{}{suffix}", cut(base, NAME_LENGTH - suffix.len()))
+            })
+            .find(|name| !taken(name))
+            .unwrap_or(first)
+    }
+}
+
+#[cfg(test)]
+#[path = "rules_tests.rs"]
+mod tests;

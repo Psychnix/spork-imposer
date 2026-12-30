@@ -4696,6 +4696,7 @@ dependencies = [
  "spork-i18n",
  "tempfile",
  "toml",
+ "toml_edit",
  "tracing",
  "ureq",
  "uuid",
@@ -5244,6 +5245,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

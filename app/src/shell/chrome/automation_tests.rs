@@ -382,4 +382,111 @@ error_dir = "/hot/flyer/error"
                 > before
         });
     }
+
+    /// Clicks the button `label` of the hot folder list: the tool bar and the rule editor may
+    /// have one of that name, left and right of it.
+    fn click_in_list(h: &Harness<'static, Shell>, label: &str) {
+        h.get_all_by_role_and_label(egui::accesskit::Role::Button, label)
+            .find(|n| (40.0..1000.0).contains(&n.rect().min.x) && n.rect().min.y > 100.0)
+            .unwrap()
+            .click();
+    }
+
+    #[test]
+    fn new_opens_a_new_hot_folder_in_the_rule_editor_and_saves_it() {
+        let (board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        click_in_list(&h, "New");
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| r.entries.len() == 2)
+        });
+        assert_eq!(
+            h.state().automation().rules().unwrap().chosen_name(),
+            Some("hotfolder")
+        );
+        h.get_by_label("Unsaved changes");
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Input folder")
+            .focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Input folder")
+            .type_text("/hot/new/in");
+        h.run_steps(3);
+        let rules = h.state().automation().rules().unwrap();
+        assert_eq!(
+            rules.entries[1].config.input_dir,
+            PathBuf::from("/hot/new/in")
+        );
+        h.get_by_label("Save").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c.starts_with("save_config"))
+        });
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| !r.dirty())
+        });
+        let saved = board.toml.lock().unwrap().clone();
+        assert!(saved.contains("name = \"hotfolder\""), "{saved}");
+        assert!(saved.contains("/hot/new/in"));
+        assert!(toasts(&h).contains(&"Configuration saved.".to_owned()));
+    }
+
+    #[test]
+    fn a_field_shows_its_finding_after_the_check() {
+        let (board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        h.get_by(|n| {
+            n.label().as_deref() == Some("flyer") && n.role() == egui::accesskit::Role::Button
+        })
+        .click();
+        h.run_steps(3);
+        // `Enter` on the chosen row opens it in the rule editor.
+        h.key_press(egui::Key::Enter);
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| r.chosen == Some(0))
+        });
+        *board.findings.lock().unwrap() = vec![
+            spork_automation::Finding::new("E_HF_CONFIG_DIR")
+                .hotfolder("flyer")
+                .field("error_dir")
+                .arg("path", "/hot/flyer/error"),
+        ];
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Error folder")
+            .focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Error folder")
+            .type_text("x");
+        h.run_steps(2);
+        thread::sleep(crate::automation::rules::CHECK_DELAY);
+        settle(&mut h, |s| {
+            s.automation()
+                .rules()
+                .is_some_and(|r| !r.findings().is_empty())
+        });
+        h.get_by_label_contains("⚠");
+    }
+
+    #[test]
+    fn delete_asks_and_removes_the_hot_folder_from_the_file() {
+        let (board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        h.get_by(|n| {
+            n.label().as_deref() == Some("flyer") && n.role() == egui::accesskit::Role::Button
+        })
+        .click();
+        h.run_steps(3);
+        click_in_list(&h, "Delete");
+        h.run_steps(3);
+        h.get_by_label("Delete hot folder “flyer” from the configuration?");
+        h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Delete")
+            .last()
+            .unwrap()
+            .click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c.starts_with("save_config"))
+        });
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| r.entries.is_empty())
+        });
+        assert!(!board.toml.lock().unwrap().contains("flyer"));
+        assert!(toasts(&h).contains(&"Hot folder “flyer” deleted.".to_owned()));
+    }
 }

@@ -5,6 +5,7 @@
 //! and `_stop` run on a thread of their own, and "Im Programm ausführen" starts the runtime
 //! in the app. What happens is said in toasts.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -15,9 +16,11 @@ use egui::Context;
 use super::{Out, Shell};
 use crate::automation::control::{self, Op, Outcome};
 use crate::automation::link::{Event, Link, Mode, Refusal};
+use crate::automation::rules::RulesOp;
 use crate::commands::invocation::Invocation;
 use crate::commands::keymap::Os;
 use crate::panels::PanelId;
+use crate::shell::files::{Ask as FileAsk, Kind as FileKind, Purpose};
 use crate::shell::toasts::{Action, Kind};
 use crate::workspaces;
 
@@ -99,7 +102,9 @@ impl Shell {
     pub(super) fn follow_automation(&mut self, ctx: &Context, now: Instant) {
         let wanted = self.workspace() == workspaces::AUTOMATION
             || self.open_panels().iter().any(|p| PANELS.contains(p));
-        for event in self.automation.link.frame(ctx, now, wanted) {
+        let events = self.automation.link.frame(ctx, now, wanted);
+        self.automation.link.tick_rules(ctx, now);
+        for event in events {
             match event {
                 Event::Connected(mode) => {
                     self.automation.stopped = false;
@@ -125,6 +130,20 @@ impl Shell {
                     };
                     self.toasts.push(kind, text, None);
                 }
+                Event::Saved(deleted, result) => {
+                    let (kind, text) = match (result, deleted) {
+                        (Ok(()), None) => (Kind::Success, self.texts.get("ui-rules-saved")),
+                        (Ok(()), Some(name)) => (
+                            Kind::Success,
+                            self.texts.fmt("ui-rules-deleted", &[("name", &name)]),
+                        ),
+                        (Err(error), _) => (
+                            Kind::Error,
+                            self.texts.fmt("ui-rules-save-failed", &[("error", &error)]),
+                        ),
+                    };
+                    self.toasts.push(kind, text, None);
+                }
                 Event::InAppFailed(error) => {
                     let text = self
                         .texts
@@ -145,6 +164,94 @@ impl Shell {
             }
             self.control_outcome(outcome, now);
         }
+    }
+
+    /// What the rule editor and the hot folder list ask for (`hotfolder.md` 12.1, 12.2).
+    pub(super) fn rules_op(&mut self, ctx: &Context, op: RulesOp) {
+        let now = Instant::now();
+        let link = &mut self.automation.link;
+        match op {
+            RulesOp::Choose(name) => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.chosen = rules.position(&name);
+                }
+                self.show_automation(ctx, PanelId::RuleEditor);
+            }
+            RulesOp::New => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.add(now);
+                }
+                self.show_automation(ctx, PanelId::RuleEditor);
+            }
+            RulesOp::Duplicate(name) => {
+                if let Some(rules) = link.rules_mut()
+                    && let Some(at) = rules.position(&name)
+                {
+                    rules.duplicate(at, now);
+                }
+                self.show_automation(ctx, PanelId::RuleEditor);
+            }
+            RulesOp::Delete(name) => link.delete_hotfolder(ctx, &name),
+            RulesOp::Replace(at, config) => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.replace(at, *config, now);
+                }
+            }
+            RulesOp::Save => link.save_rules(ctx),
+            RulesOp::Discard => link.discard_rules(ctx),
+            RulesOp::Keep => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.keep(now);
+                }
+            }
+            RulesOp::TestPath(path) => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.test_path = path;
+                }
+            }
+            RulesOp::Test => {
+                let path = link.rules().map(|r| PathBuf::from(r.test_path.trim()));
+                if let Some(path) = path.filter(|p| !p.as_os_str().is_empty()) {
+                    self.test_rule_file(ctx, path);
+                }
+            }
+            RulesOp::PickTest => self.pick_for_rules(ctx, Purpose::TestFile),
+            RulesOp::PickDir(dir) => self.pick_for_rules(ctx, Purpose::RuleDir(dir)),
+        }
+    }
+
+    /// Tests a file with the hot folder chosen in the rule editor.
+    pub(super) fn test_rule_file(&mut self, ctx: &Context, path: PathBuf) {
+        let link = &mut self.automation.link;
+        let Some(name) = link
+            .rules()
+            .and_then(|r| r.chosen_name().map(str::to_owned))
+        else {
+            return;
+        };
+        if let Some(rules) = link.rules_mut() {
+            rules.test_path = path.display().to_string();
+        }
+        link.test_file(ctx, &name, path);
+    }
+
+    /// Asks the system dialog for a file or folder of the rule editor.
+    fn pick_for_rules(&mut self, ctx: &Context, purpose: Purpose) {
+        if self.busy_with_files() {
+            return;
+        }
+        let (kind, title) = match purpose {
+            Purpose::TestFile => (FileKind::Program, "ui-rules-test-pick"),
+            _ => (FileKind::Folder, "ui-rules-dir-pick"),
+        };
+        let ask = FileAsk {
+            purpose,
+            kind,
+            title: self.texts.get(title),
+            dir: None,
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
     }
 
     /// Switches to the automation workspace, also without a job, and shows `panel`.

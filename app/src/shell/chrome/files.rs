@@ -1094,6 +1094,12 @@ impl Shell {
             (Purpose::SaveBackup, Some(path)) => self.picked_save_backup(&path),
             (Purpose::OpenBackup, Some(path)) => self.picked_restore(&path),
             (Purpose::TeamFolder, Some(folder)) => self.add_team_folder(&folder),
+            (Purpose::TestFile, Some(path)) => self.test_rule_file(ctx, path),
+            (Purpose::RuleDir(dir), Some(path)) => {
+                if let Some(rules) = self.automation.link.rules_mut() {
+                    rules.set_dir(dir, path, std::time::Instant::now());
+                }
+            }
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
@@ -1195,7 +1201,13 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
-            (Purpose::RegistrationSheet(..) | Purpose::TeamFolder, None) => {}
+            (
+                Purpose::RegistrationSheet(..)
+                | Purpose::TeamFolder
+                | Purpose::TestFile
+                | Purpose::RuleDir(_),
+                None,
+            ) => {}
             (Purpose::OpenAfterExport, Some(path)) => {
                 let mut settings = self.connection.state().settings.clone();
                 settings.open_after_export = Some(path.to_string_lossy().into_owned());

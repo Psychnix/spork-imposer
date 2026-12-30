@@ -29,6 +29,7 @@ pub mod recovery;
 pub mod registration;
 pub mod registry;
 pub mod report_bug;
+pub mod rule_editor;
 pub mod separations;
 pub mod settings;
 pub mod sheet_strip;

@@ -76,6 +76,8 @@ calamine = { version = "0.40", default-features = false }
 tempfile = "3"
 # Hotfolder configuration and file selection (spork-automation).
 toml = "1.2"
+# Editing single hot folders of `hotfolders.toml` while keeping comments and order (app rule editor).
+toml_edit = "0.25"
 regex = "1.13"
 globset = "0.4"
 # Hotfolder runtime: file events next to polling, and the host name of the owner lock.

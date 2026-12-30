@@ -216,7 +216,9 @@
   - [ ] M12e Oberfläche: Arbeitsbereich Automatisierung (12.1 bis 12.6), Statusleiste (11.1), „Im Programm ausführen“, Infobereich `spork-hotfolderd tray` (11.2), Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Test Nr. 19. Teile, ein PR je Teil:
     - [x] M12e1 Verbindung: die App verbindet sich mit dem Dienst (erst Adresse des Dienstes, dann die des Benutzers, alle 10 s erneut), Benachrichtigungen, Statusleiste „Hotfolder ●“ mit vier Zuständen und Klick zum Arbeitsbereich (11.1), Dienst starten/stoppen je System (9.3), „Im Programm ausführen“ mit der Laufzeit im Prozess (9.2).
     - [x] M12e2 Hotfolder-Liste, Warteschlange, Protokoll mit Filter, Details und Statistik (12.1, 12.3, 12.4, 12.6).
-    - [ ] M12e3 Regel-Editor mit Live-Prüfung, Testlauf und Speichern mit Konfliktfall, CLI-Befehlsgenerator (12.2, 12.5); in der Hotfolder-Liste „Neu“, „Duplizieren“ und „Löschen“, da sie die Konfiguration ändern.
+    - [ ] M12e3 in zwei Teilen, je ein PR:
+      - [ ] M12e3a Regel-Editor (12.2) mit den Gruppen Allgemein, Eingang, Vorlage, Dateinamen, Ausgabe und Grenzen, Live-Prüfung, Testlauf und Speichern mit Konfliktfall; Schreiben einzelner Hotfolder in den Text der Datei, ohne Kommentare und unveränderte Einträge anzufassen; in der Hotfolder-Liste „Neu“, „Duplizieren“ und „Löschen“ (12.1).
+      - [ ] M12e3b Formulare für Nachaktionen, Fehleraktionen und variable Daten, Seite „Dienst“ (12.2) und CLI-Befehlsgenerator (12.5).
     - [ ] M12e4 Infobereich `spork-hotfolderd tray` mit Autostart und Benachrichtigung (11.2).
     - [ ] M12e5 Test Nr. 19 mit Bild-Snapshots, Gleichwertigkeit GUI und CLI (8.2), Abnahme M12.
 - **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.

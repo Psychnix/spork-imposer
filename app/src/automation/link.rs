@@ -22,12 +22,14 @@ use egui::Context;
 use jiff::Timestamp;
 use spork_automation::config::CONFIG_SCHEMA_VERSION;
 use spork_automation::control::{
-    AutomationClient, ControlError, JobDetail, JobSummary, Notification, Status,
+    AutomationClient, ConfigText, ControlError, ErrorCode, FileTest, JobDetail, JobSummary,
+    Notification, Saved, Status,
 };
 use spork_automation::ipc::Address;
 use spork_automation::runtime::FolderState;
 
 use super::desk::{self, Act, Ask, Desk, Filter, FolderStats, Folders};
+use super::rules::Rules;
 
 /// How long the app waits before it tries again (spec 9.3).
 pub const RETRY: Duration = Duration::from_secs(10);
@@ -173,6 +175,9 @@ pub enum Event {
     /// An action of the panels was carried out: the id of a new job for `retry`, or why it
     /// failed.
     Acted(Act, Result<Option<String>, String>),
+    /// The rule editor saved the configuration, or deleted the named hot folder from it; or
+    /// why that failed (a conflict is shown in the editor instead).
+    Saved(Option<String>, Result<(), String>),
 }
 
 /// The kinds of questions of the panels, each at most once on its way.
@@ -192,7 +197,21 @@ pub enum Kind {
 
 /// An answer to a question of the panels.
 enum Answer {
-    Config(Result<Folders, ControlError>),
+    Config(Result<(ConfigText, Folders), ControlError>),
+    Checked {
+        ticket: u64,
+        toml: String,
+        result: Result<Vec<spork_automation::Finding>, ControlError>,
+    },
+    Saved {
+        toml: String,
+        deleted: Option<String>,
+        result: Result<Saved, ControlError>,
+    },
+    Tested {
+        hotfolder: String,
+        result: Result<FileTest, ControlError>,
+    },
     Queue(Result<(Vec<JobSummary>, bool), ControlError>),
     Log {
         ticket: u64,
@@ -265,6 +284,10 @@ pub struct Link {
     job_ticket: u64,
     /// The job whose details were asked for last: a notification about it reads them again.
     wanted_job: Option<(String, String)>,
+    /// The draft of the rule editor; it outlasts a lost connection.
+    rules: Option<Rules>,
+    /// The number of the latest check of the draft: older answers are dropped.
+    check_ticket: u64,
 }
 
 impl std::fmt::Debug for Link {
@@ -309,6 +332,8 @@ impl Link {
             job_ticket: 0,
             held: Vec::new(),
             wanted_job: None,
+            rules: None,
+            check_ticket: 0,
         }
     }
 
@@ -528,16 +553,22 @@ impl Link {
             Answer::Config(_) => Some(Kind::Config),
             Answer::Queue(_) => Some(Kind::Queue),
             Answer::Stats(_) => Some(Kind::Stats),
-            Answer::Log { .. } | Answer::Job { .. } | Answer::Acted(..) => None,
+            Answer::Log { .. }
+            | Answer::Job { .. }
+            | Answer::Acted(..)
+            | Answer::Checked { .. }
+            | Answer::Saved { .. }
+            | Answer::Tested { .. } => None,
         };
         if let Some(kind) = kind {
             self.pending.remove(&kind);
         }
         match answer {
             Answer::Config(result) => match result {
-                Ok(folders) => {
+                Ok((text, folders)) => {
                     self.failures.remove(&Kind::Config);
                     self.desk.folders = Some(folders);
+                    Rules::adopt(&mut self.rules, text);
                 }
                 Err(e) => {
                     self.failures.insert(Kind::Config, e.to_string());
@@ -624,6 +655,30 @@ impl Link {
             Answer::Acted(act, result) => {
                 events.push(Event::Acted(act, result.map_err(|e| e.to_string())));
             }
+            Answer::Checked {
+                ticket,
+                toml,
+                result,
+            } => {
+                if ticket == self.check_ticket
+                    && let Some(rules) = self.rules.as_mut()
+                {
+                    match result {
+                        Ok(findings) => rules.checked = Some((toml, findings)),
+                        Err(e) => tracing::warn!("the draft could not be checked: {e}"),
+                    }
+                }
+            }
+            Answer::Saved {
+                toml,
+                deleted,
+                result,
+            } => self.saved(ctx, toml, deleted, result, events),
+            Answer::Tested { hotfolder, result } => {
+                if let Some(rules) = self.rules.as_mut() {
+                    rules.test = Some((hotfolder, result.map_err(|e| e.to_string())));
+                }
+            }
         }
         if !self.pending.contains(&Kind::Queue) && !self.pending.contains(&Kind::Log) {
             self.held.clear();
@@ -638,6 +693,156 @@ impl Link {
                 Kind::Log | Kind::Job => {}
             }
         }
+    }
+
+    /// Takes the answer to a save of the rule editor.
+    fn saved(
+        &mut self,
+        ctx: &Context,
+        toml: String,
+        deleted: Option<String>,
+        result: Result<Saved, ControlError>,
+        events: &mut Vec<Event>,
+    ) {
+        let Some(rules) = self.rules.as_mut() else {
+            return;
+        };
+        rules.saving = false;
+        match result {
+            Ok(saved) => {
+                rules.saved(toml, saved.hash, saved.findings, deleted.as_deref());
+                events.push(Event::Saved(deleted, Ok(())));
+                // The folders of the other panels follow the saved file.
+                self.ask(ctx, Ask::Config);
+            }
+            Err(e) => {
+                match e.code {
+                    ErrorCode::Conflict => {
+                        rules.conflict = true;
+                        // The newer file, for "Entwurf behalten".
+                        self.ask(ctx, Ask::Config);
+                    }
+                    ErrorCode::InvalidConfig => {
+                        rules.checked = Some((toml, e.findings.clone()));
+                        rules.refused = Some(e.to_string());
+                    }
+                    _ => rules.refused = Some(e.to_string()),
+                }
+                if e.code != ErrorCode::Conflict {
+                    events.push(Event::Saved(deleted, Err(e.to_string())));
+                }
+            }
+        }
+    }
+
+    /// The draft of the rule editor, once the configuration was read.
+    #[must_use]
+    pub fn rules(&self) -> Option<&Rules> {
+        self.rules.as_ref()
+    }
+
+    /// The draft of the rule editor, to be edited.
+    pub fn rules_mut(&mut self) -> Option<&mut Rules> {
+        self.rules.as_mut()
+    }
+
+    /// Once per frame of the rule editor: checks the draft once the delay after the last
+    /// change has passed.
+    pub fn tick_rules(&mut self, ctx: &Context, now: Instant) {
+        let Some(rules) = self.rules.as_mut() else {
+            return;
+        };
+        if let Some(changed) = rules.changed_at {
+            let wait = super::rules::CHECK_DELAY.saturating_sub(now.duration_since(changed));
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+                return;
+            }
+        }
+        if let Some(toml) = rules.due(now) {
+            self.ask(ctx, Ask::Check(toml));
+        }
+    }
+
+    /// Saves the draft of the rule editor.
+    pub fn save_rules(&mut self, ctx: &Context) {
+        let Some(rules) = self.rules.as_mut() else {
+            return;
+        };
+        if rules.saving || self.live.is_none() {
+            return;
+        }
+        match rules.text() {
+            Ok(toml) => {
+                rules.saving = true;
+                rules.refused = None;
+                let base_hash = rules.base.hash.clone();
+                self.ask(
+                    ctx,
+                    Ask::Save {
+                        toml,
+                        base_hash,
+                        deleted: None,
+                    },
+                );
+            }
+            Err(finding) => rules.refused = Some(finding.code),
+        }
+    }
+
+    /// Deletes a hot folder from the saved configuration (12.1); a new one that was never
+    /// saved only leaves the draft.
+    pub fn delete_hotfolder(&mut self, ctx: &Context, name: &str) {
+        let Some(rules) = self.rules.as_mut() else {
+            return;
+        };
+        let saved = Rules::read(rules.base.clone()).is_some_and(|r| r.position(name).is_some());
+        if !saved {
+            if let Some(at) = rules.position(name) {
+                rules.remove(at);
+                rules.changed(Instant::now());
+            }
+            return;
+        }
+        if rules.saving || self.live.is_none() {
+            return;
+        }
+        match rules.without(name) {
+            Ok(toml) => {
+                rules.saving = true;
+                rules.refused = None;
+                let base_hash = rules.base.hash.clone();
+                self.ask(
+                    ctx,
+                    Ask::Save {
+                        toml,
+                        base_hash,
+                        deleted: Some(name.to_owned()),
+                    },
+                );
+            }
+            Err(finding) => rules.refused = Some(finding.code),
+        }
+    }
+
+    /// Throws the changes of the draft away and reads the file again.
+    pub fn discard_rules(&mut self, ctx: &Context) {
+        Rules::discard(&mut self.rules);
+        self.ask(ctx, Ask::Config);
+    }
+
+    /// Asks the service how a hot folder would take a file.
+    pub fn test_file(&mut self, ctx: &Context, hotfolder: &str, path: PathBuf) {
+        if let Some(rules) = self.rules.as_mut() {
+            rules.test = None;
+        }
+        self.ask(
+            ctx,
+            Ask::Test {
+                hotfolder: hotfolder.to_owned(),
+                path,
+            },
+        );
     }
 
     /// Asks the client for what a panel shows, on a thread of its own. Without a connection
@@ -659,7 +864,13 @@ impl Link {
             Ask::Config => Some(Kind::Config),
             Ask::Queue => Some(Kind::Queue),
             Ask::Stats => Some(Kind::Stats),
-            Ask::Log(_) | Ask::More | Ask::Job { .. } | Ask::Act(_) => None,
+            Ask::Log(_)
+            | Ask::More
+            | Ask::Job { .. }
+            | Ask::Act(_)
+            | Ask::Check(_)
+            | Ask::Save { .. }
+            | Ask::Test { .. } => None,
         };
         if let Some(kind) = kind {
             if self.pending.contains(&kind) {
@@ -673,7 +884,8 @@ impl Link {
             Ask::Config => Box::new(move || {
                 Answer::Config(client.get_config().and_then(|text| {
                     let findings = client.validate_config(&text.toml)?;
-                    Ok(Folders::read(&text, findings))
+                    let folders = Folders::read(&text, findings);
+                    Ok((text, folders))
                 }))
             }),
             Ask::Queue => Box::new(move || Answer::Queue(desk::read_queue(&*client, &names))),
@@ -737,6 +949,28 @@ impl Link {
             Ask::Act(act) => Box::new(move || {
                 let result = act.run(&*client);
                 Answer::Acted(act, result)
+            }),
+            Ask::Check(toml) => {
+                self.check_ticket += 1;
+                let ticket = self.check_ticket;
+                Box::new(move || Answer::Checked {
+                    ticket,
+                    result: client.validate_config(&toml),
+                    toml,
+                })
+            }
+            Ask::Save {
+                toml,
+                base_hash,
+                deleted,
+            } => Box::new(move || Answer::Saved {
+                result: client.save_config(&toml, &base_hash),
+                toml,
+                deleted,
+            }),
+            Ask::Test { hotfolder, path } => Box::new(move || Answer::Tested {
+                result: client.test_file(&hotfolder, &path),
+                hotfolder,
             }),
         };
         let sender = self.sender.clone();

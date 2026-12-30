@@ -563,6 +563,216 @@ error_dir = "/hot/a/error"
         assert_eq!(j2.entry.state, JobState::Done);
     }
 
+    /// The draft once the configuration was read.
+    fn drafted(board: &Arc<Board>) -> (Scripted, Link, Context, Instant) {
+        let (script, mut link, ctx, now) = connected(board);
+        link.ask(&ctx, Ask::Config);
+        frames(&mut link, &ctx, now, true, |l| l.rules().is_some());
+        (script, link, ctx, now)
+    }
+
+    #[test]
+    fn the_draft_is_checked_after_the_delay_and_saved_over_the_file_it_was_read_from() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        board.calls.lock().unwrap().clear();
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/new".into();
+        link.tick_rules(&ctx, now);
+        link.tick_rules(&ctx, now + Duration::from_millis(100));
+        assert!(board.calls().is_empty(), "not before 300 ms");
+        *board.findings.lock().unwrap() = vec![
+            Finding::new("W_HF_SOMETHING")
+                .hotfolder("a")
+                .field("input_dir"),
+        ];
+        link.tick_rules(&ctx, now + crate::automation::rules::CHECK_DELAY);
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| !r.findings().is_empty())
+        });
+        assert_eq!(board.calls(), vec!["validate_config".to_owned()]);
+        assert_eq!(link.rules().unwrap().field_findings("input_dir").count(), 1);
+
+        link.save_rules(&ctx);
+        assert!(link.rules().unwrap().saving);
+        let events = frames(&mut link, &ctx, now, true, |l| !l.rules().unwrap().saving);
+        assert!(events.contains(&Event::Saved(None, Ok(()))), "{events:?}");
+        assert!(board.calls().contains(&"save_config hash".to_owned()));
+        assert!(board.toml.lock().unwrap().contains("/hot/a/new"));
+        let rules = link.rules().unwrap();
+        assert_eq!(rules.base.hash, "hash-1");
+        assert!(!rules.dirty());
+        assert_eq!(rules.chosen_name(), Some("a"));
+    }
+
+    #[test]
+    fn a_file_changed_meanwhile_is_a_conflict_that_can_be_reloaded_or_kept() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/mine".into();
+        board.saved_elsewhere(&CONFIG.replace("/hot/a/out", "/hot/a/theirs"));
+        link.save_rules(&ctx);
+        let events = frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| r.conflict && r.newer.is_some())
+        });
+        assert!(
+            !events.iter().any(|e| matches!(e, Event::Saved(..))),
+            "a conflict is shown in the editor, not as a toast"
+        );
+        assert!(
+            board.toml.lock().unwrap().contains("/hot/a/theirs"),
+            "nothing written"
+        );
+
+        // "Entwurf behalten": the next save goes over the newer file.
+        link.rules_mut().unwrap().keep(now);
+        link.save_rules(&ctx);
+        frames(&mut link, &ctx, now, true, |l| !l.rules().unwrap().saving);
+        assert!(board.toml.lock().unwrap().contains("/hot/a/mine"));
+        assert!(board.calls().contains(&"save_config hash-1".to_owned()));
+
+        // "Neu laden": the draft follows the file again.
+        let rules = link.rules_mut().unwrap();
+        rules.edit(now).unwrap().input_dir = "/hot/a/lost".into();
+        board.saved_elsewhere(CONFIG);
+        link.save_rules(&ctx);
+        frames(&mut link, &ctx, now, true, |l| l.rules().unwrap().conflict);
+        link.discard_rules(&ctx);
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules()
+                .is_some_and(|r| r.base.hash == "hash-3" && !r.conflict)
+        });
+        let rules = link.rules().unwrap();
+        assert!(!rules.dirty());
+        assert_eq!(
+            rules.entries[0].config.input_dir,
+            PathBuf::from("/hot/a/in")
+        );
+    }
+
+    #[test]
+    fn an_invalid_draft_is_refused_with_its_findings() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "".into();
+        *board.findings.lock().unwrap() = vec![
+            Finding::new("E_HF_CONFIG_DIR")
+                .hotfolder("a")
+                .field("input_dir"),
+        ];
+        link.save_rules(&ctx);
+        let events = frames(&mut link, &ctx, now, true, |l| !l.rules().unwrap().saving);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Saved(None, Err(_))))
+        );
+        let rules = link.rules().unwrap();
+        assert!(rules.refused.is_some());
+        assert_eq!(rules.field_findings("input_dir").count(), 1);
+        assert!(rules.dirty(), "the draft stays");
+    }
+
+    #[test]
+    fn delete_saves_the_file_without_the_hot_folder_and_keeps_the_other_changes() {
+        let board = board();
+        CONFIG
+            .replace("name = \"a\"", "name = \"b\"")
+            .replace("/hot/a/", "/hot/b/")
+            .lines()
+            .skip(1)
+            .for_each(|line| {
+                let mut toml = board.toml.lock().unwrap();
+                toml.push_str(line);
+                toml.push('\n');
+            });
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        assert_eq!(rules.entries.len(), 2);
+        rules.chosen = Some(1);
+        rules.edit(now).unwrap().input_dir = "/hot/b/new".into();
+        rules.add(now);
+        link.delete_hotfolder(&ctx, "a");
+        let events = frames(&mut link, &ctx, now, true, |l| !l.rules().unwrap().saving);
+        assert!(
+            events.contains(&Event::Saved(Some("a".to_owned()), Ok(()))),
+            "{events:?}"
+        );
+        let saved = board.toml.lock().unwrap().clone();
+        assert!(!saved.contains("name = \"a\""));
+        assert!(
+            saved.contains("/hot/b/in"),
+            "the edit of b is not saved with the delete"
+        );
+        let rules = link.rules().unwrap();
+        let names: Vec<&str> = rules
+            .entries
+            .iter()
+            .map(|e| e.config.name.as_str())
+            .collect();
+        assert_eq!(names, ["b", "hotfolder"]);
+        assert_eq!(
+            rules.entries[0].config.input_dir,
+            PathBuf::from("/hot/b/new")
+        );
+        assert!(rules.dirty());
+
+        // A new hot folder that was never saved only leaves the draft.
+        board.calls.lock().unwrap().clear();
+        link.delete_hotfolder(&ctx, "hotfolder");
+        assert_eq!(link.rules().unwrap().entries.len(), 1);
+        assert!(!board.calls().iter().any(|c| c.starts_with("save_config")));
+    }
+
+    #[test]
+    fn a_file_is_tested_with_the_chosen_hot_folder() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        *board.tested.lock().unwrap() = Some(FileTest {
+            candidate: true,
+            reasons: Vec::new(),
+            params: BTreeMap::new(),
+            template: "template.flat-nup".to_owned(),
+            sidecar: None,
+            outputs: Some(vec!["/hot/a/out/x.pdf".to_owned()]),
+            output_error: None,
+        });
+        link.test_file(&ctx, "a", "/hot/a/in/x.pdf".into());
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| r.test.is_some())
+        });
+        assert!(
+            board
+                .calls()
+                .contains(&"test_file a /hot/a/in/x.pdf".to_owned())
+        );
+        let (hotfolder, answer) = link.rules().unwrap().test.clone().unwrap();
+        assert_eq!(hotfolder, "a");
+        assert!(answer.unwrap().candidate);
+    }
+
+    #[test]
+    fn the_draft_outlasts_a_lost_link() {
+        let board = board();
+        let (script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/kept".into();
+        script.end();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_none());
+        let rules = link.rules().unwrap();
+        assert!(rules.dirty());
+        assert_eq!(
+            rules.entries[0].config.input_dir,
+            PathBuf::from("/hot/a/kept")
+        );
+    }
+
     fn desk_stamp(at: Timestamp) -> String {
         crate::automation::desk::stamp(at)
     }

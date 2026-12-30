@@ -89,6 +89,10 @@ pub enum Purpose {
         /// The document.
         doc: DocId,
     },
+    /// The file the rule editor tests with the chosen hot folder.
+    TestFile,
+    /// A folder of the hot folder chosen in the rule editor.
+    RuleDir(crate::automation::rules::Dir),
 }
 
 /// The kind of dialog.

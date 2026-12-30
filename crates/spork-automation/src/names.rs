@@ -67,6 +67,16 @@ pub enum PatternKind {
     DataSource,
 }
 
+/// [`filename_params`] for a regular expression given as text (the live test of the rule
+/// editor, spec 12.2).
+///
+/// # Errors
+/// The message of the regular expression that cannot be read.
+pub fn sample_params(regex: &str, file_name: &str) -> Result<BTreeMap<String, String>, String> {
+    let regex = Regex::new(regex).map_err(|e| e.to_string())?;
+    Ok(filename_params(&regex, file_name))
+}
+
 /// The named groups of `regex` that matched in `file_name`.
 #[must_use]
 pub fn filename_params(regex: &Regex, file_name: &str) -> BTreeMap<String, String> {
@@ -410,4 +420,18 @@ pub fn expand_data_pattern(pattern: &str, vars: &Vars) -> Result<String, Finding
         return Err(error("syntax", &name));
     }
     Ok(name)
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::sample_params;
+
+    #[test]
+    fn a_sample_name_gives_the_named_groups_and_a_bad_expression_its_message() {
+        let params = sample_params(r"^(?P<paper>A\d)_(?P<copies>\d+)", "A4_100.pdf").expect("ok");
+        assert_eq!(params["paper"], "A4");
+        assert_eq!(params["copies"], "100");
+        assert!(sample_params(r"(?P<x>", "a").is_err());
+        assert!(sample_params(r"^(?P<x>b)", "a").expect("ok").is_empty());
+    }
 }
