@@ -325,12 +325,21 @@ impl Shell {
             return;
         }
         // The list of jobs with changes may lag behind an edit that was just made, so the
-        // window closes without a question only when no job is open at all.
-        if self.connection.state().documents.is_empty() {
+        // window closes without a question only when no job is open at all and the rules of
+        // the hot folders have nothing unsaved.
+        if self.connection.state().documents.is_empty() && !self.unsaved_rules() {
             return;
         }
         ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         self.quit_request(ctx);
+    }
+
+    /// The rule editor holds changes that are not in the configuration file yet.
+    fn unsaved_rules(&self) -> bool {
+        self.automation
+            .link
+            .rules()
+            .is_some_and(|r| r.dirty() || r.saving)
     }
 
     /// The documents with unsaved changes, in tab order.
@@ -757,6 +766,15 @@ impl Shell {
         if self.busy_with_files() {
             return;
         }
+        if self.unsaved_rules() {
+            self.open_prompt(Prompt::UnsavedRules);
+            return;
+        }
+        self.quit_jobs(ctx);
+    }
+
+    /// The part of quitting that asks about the jobs.
+    fn quit_jobs(&mut self, ctx: &Context) {
         let items = self.unsaved();
         if !items.is_empty() {
             self.open_prompt(Prompt::Unsaved {
@@ -1498,6 +1516,11 @@ impl Shell {
             (Prompt::ResetExample { name, .. }, Reply::Overwrite) => self.reset_example(name),
             (Prompt::ResetExample { name, .. }, Reply::Open) => self.open_old_example(name),
             (Prompt::ResetExample { .. }, _) => {}
+            (Prompt::UnsavedRules, Reply::Discard) => {
+                self.automation.link.discard_rules(ctx);
+                self.quit_jobs(ctx);
+            }
+            (Prompt::UnsavedRules, _) => {}
             (Prompt::RestoreFiles { .. }, reply) => self.answered_restore_files(ctx, reply),
             (Prompt::ReplaceAssets { .. }, reply) => self.answered_replace_assets(reply),
             (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),

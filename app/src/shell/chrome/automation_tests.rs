@@ -168,6 +168,7 @@ mod panels {
     use spork_automation::journal::JobState;
 
     use super::*;
+    use crate::automation::rules::Rules;
     use crate::automation::testing::{Board, line, row};
 
     const CONFIG: &str = r#"schema_version = 1
@@ -431,6 +432,49 @@ error_dir = "/hot/flyer/error"
         assert!(saved.contains("name = \"hotfolder\""), "{saved}");
         assert!(saved.contains("/hot/new/in"));
         assert!(toasts(&h).contains(&"Configuration saved.".to_owned()));
+    }
+
+    #[test]
+    fn quitting_with_unsaved_rules_asks_first() {
+        let (_board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        click_in_list(&h, "New");
+        settle(&mut h, |s| s.automation().rules().is_some_and(Rules::dirty));
+        run(&mut h, "file.quit");
+        h.get_by_label_contains("have changes that are not saved");
+        // The queue has a button of that name as well; the question is drawn over it.
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
+            .last()
+            .expect("the question offers to cancel")
+            .click();
+        h.run_steps(3);
+        assert!(!h.state().files.quit_confirmed, "the program stays");
+        assert!(h.state().automation().rules().is_some_and(Rules::dirty));
+        run(&mut h, "file.quit");
+        h.get_by_label("Discard and quit").click();
+        h.run_steps(3);
+        assert!(h.state().files.quit_confirmed, "the program ends");
+        assert!(
+            h.state().automation().rules().is_some_and(|r| !r.dirty()),
+            "the draft is given up"
+        );
+    }
+
+    #[test]
+    fn the_close_button_asks_about_unsaved_rules_without_an_open_job() {
+        let (_board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        click_in_list(&h, "New");
+        settle(&mut h, |s| s.automation().rules().is_some_and(Rules::dirty));
+        h.input_mut()
+            .viewports
+            .entry(ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        h.run_steps(3);
+        h.get_by_label_contains("have changes that are not saved");
+        assert!(!h.state().files.quit_confirmed, "the window stays");
     }
 
     #[test]

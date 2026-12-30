@@ -523,6 +523,9 @@ pub enum Prompt {
         /// Its name, for the question.
         name: String,
     },
+    /// The program ends while the rules of the hot folders have unsaved changes (spec
+    /// `hotfolder.md` 12.2).
+    UnsavedRules,
     /// A copy of an example job is there already: write a fresh one or open it as it is.
     ResetExample {
         /// The folder name of the example.
@@ -591,6 +594,7 @@ impl Prompt {
             Prompt::DiscardRecovery { .. } => Question::DiscardRecovery,
             Prompt::ImportTemplate { .. } => Question::ImportTemplate,
             Prompt::ResetExample { .. } => Question::ResetExample,
+            Prompt::UnsavedRules => Question::UnsavedRules,
         }
     }
 
@@ -863,6 +867,20 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-pack-replace"), false, fresh) {
                     reply = Some(Reply::Overwrite);
+                }
+            });
+        }
+        Prompt::UnsavedRules => {
+            heading(ui, texts.get("ui-rules-quit-title"));
+            ui.label(texts.get("ui-rules-quit-text"));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The answer that keeps the changes has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-rules-quit-discard"), false, fresh) {
+                    reply = Some(Reply::Discard);
                 }
             });
         }

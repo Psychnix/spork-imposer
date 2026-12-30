@@ -283,6 +283,7 @@ Panels nach `ui/README.md` Abschnitt 2, mit den `PanelId`s aus `ui/shell.md` 3.2
 - **Prüfung live:** jede Änderung → `validate_config` mit dem ganzen Entwurf (entprellt 300 ms); Befunde am Feld (⚠ mit Text unter dem Feld) und in einer Liste oben.
 - **Testlauf:** Feld „Datei testen“ (Systemdialog oder Ablegen) → `test_file`; Ergebnis als Satz „Diese Datei würde verarbeitet als …“ mit Vorlage, Parametern und ihrer Herkunft, geplanten Ausgabedateien, oder dem Grund, warum nicht (Filter, Größe, Sidecar ungültig).
 - **Speichern:** `save_config` mit `base_hash`; `conflict` → Hinweis „Die Konfiguration wurde inzwischen geändert“ mit „Neu laden“ (Entwurf geht verloren) oder „Entwurf behalten“. Die Konfiguration hat keinen Verlauf im Auftragssinn; „Verwerfen“ lädt den gespeicherten Stand.
+- **Beenden mit Entwurf:** Hat der Entwurf ungespeicherte Änderungen oder wird er gerade gespeichert, fragt das Beenden (Menü und Schließknopf des Fensters, auch ohne offenen Auftrag) vor den Aufträgen: „Die Regeln der Hotfolder haben Änderungen, die nicht gespeichert sind.“ mit „Abbrechen“ (Fokus, das Programm bleibt) und „Verwerfen und beenden“. Gespeichert wird im Regel-Editor, weil zum Speichern die Prüfung des Dienstes gehört. Abnahmetest: Feld ändern, `file.quit` → Frage; „Abbrechen“ → Programm bleibt, Entwurf unverändert; erneut `file.quit`, „Verwerfen und beenden“ → Programm endet.
 
 ### 12.3 Warteschlange
 - **Daten:** `list_jobs { states: [wartend, läuft] }`, Benachrichtigungen.
