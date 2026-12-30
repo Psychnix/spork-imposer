@@ -33,14 +33,28 @@ const SAMPLE_NAME: &str = "flyer_A4_100.pdf";
 struct Local {
     /// The sample name of the live test of the file name variables.
     sample: String,
+    /// The text of the file patterns as typed, one per line: it keeps blank lines and spaces
+    /// that the list of patterns drops, while it still gives that list.
+    globs: Option<String>,
 }
 
 impl Default for Local {
     fn default() -> Self {
         Self {
             sample: SAMPLE_NAME.to_owned(),
+            globs: None,
         }
     }
+}
+
+/// The file patterns of a text with one pattern per line; a comma belongs to its pattern, as
+/// in `*.{pdf,PDF}`.
+pub(crate) fn glob_list(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Draws the panel.
@@ -260,15 +274,28 @@ fn form(
             out,
         );
         finds(ui, "input_dir");
-        let mut globs = config.filter.glob.join(", ");
-        if text_row(ui, texts, "ui-rules-filter-glob", &mut globs) {
-            config.filter.glob = globs
-                .split(',')
-                .map(str::trim)
-                .filter(|g| !g.is_empty())
-                .map(str::to_owned)
-                .collect();
+        let mut globs = local
+            .globs
+            .take()
+            .filter(|text| glob_list(text) == config.filter.glob)
+            .unwrap_or_else(|| config.filter.glob.join("\n"));
+        let changed = ui
+            .horizontal(|ui| {
+                let label = ui.label(texts.get("ui-rules-filter-glob"));
+                ui.add(
+                    egui::TextEdit::multiline(&mut globs)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id)
+                .on_hover_text(texts.get("ui-rules-filter-glob-hint"))
+                .changed()
+            })
+            .inner;
+        if changed {
+            config.filter.glob = glob_list(&globs);
         }
+        local.globs = Some(globs);
         text_row(ui, texts, "ui-rules-filter-regex", &mut config.filter.regex);
         finds(ui, "filter");
         mode_row(ui, texts, &mut config.mode);
@@ -861,5 +888,19 @@ fn reason_text(texts: &Texts, reason: &str) -> String {
         texts.get(&key)
     } else {
         reason.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glob_list;
+
+    #[test]
+    fn file_patterns_are_one_per_line_and_keep_their_commas() {
+        assert_eq!(
+            glob_list("*.{pdf,PDF}\n\n  *.tif  \n"),
+            ["*.{pdf,PDF}".to_owned(), "*.tif".to_owned()]
+        );
+        assert!(glob_list("").is_empty());
     }
 }

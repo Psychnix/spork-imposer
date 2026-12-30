@@ -687,6 +687,7 @@ ui-rules-enabled = Enabled
 ui-rules-input-dir = Input folder
 ui-rules-dir-pick = Choose folder
 ui-rules-filter-glob = File patterns
+ui-rules-filter-glob-hint = One pattern per line, for example *.pdf or *.{"{"}tif,tiff{"}"}.
 ui-rules-filter-regex = Regular expression
 ui-rules-mode = Mode
 ui-rules-mode-per-file = Per file

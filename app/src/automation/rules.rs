@@ -189,14 +189,15 @@ impl Rules {
         self.refused = None;
         self.newer = None;
         if let Some(name) = deleted {
+            // The entry that came from the deleted hot folder, by its place in the file: it may
+            // have another name in the draft, and another entry may have taken that name.
             let gone = Self::read(self.base.clone()).and_then(|old| old.position(name));
-            if let Some(at) = self.position(name) {
-                self.remove(at);
-            }
             if let Some(gone) = gone {
+                if let Some(at) = self.entries.iter().position(|e| e.origin == Some(gone)) {
+                    self.remove(at);
+                }
                 for entry in &mut self.entries {
                     entry.origin = match entry.origin {
-                        Some(o) if o == gone => None,
                         Some(o) if o > gone => Some(o - 1),
                         other => other,
                     };

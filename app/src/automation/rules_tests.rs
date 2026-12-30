@@ -237,3 +237,32 @@ fn the_draft_takes_no_changes_while_a_save_is_on_its_way() {
     assert!(!rules.dirty());
     assert!(rules.changed_at.is_none());
 }
+
+#[test]
+fn a_delete_takes_out_the_entry_of_the_saved_hot_folder_even_when_renamed() {
+    let two = format!(
+        "{TEXT}\n[[hotfolder]]\nname = \"booklet\"\ninput_dir = \"/b/in\"\ntemplate = \"t\"\n\
+         output_dir = \"/b/out\"\ndone = \"delete\"\nerror_dir = \"/b/error\"\n"
+    );
+    let mut rules = Rules::read(base(&two, "h1")).expect("readable");
+    let now = Instant::now();
+    // "flyer" is renamed in the draft, and "booklet" takes over its old name.
+    rules.chosen = Some(0);
+    rules.edit(now).expect("chosen").name = "poster".to_owned();
+    rules.chosen = Some(1);
+    rules.edit(now).expect("chosen").name = "flyer".to_owned();
+    let without = rules.without("flyer").expect("text");
+    rules.saved(without, "h2".to_owned(), Vec::new(), Some("flyer"));
+    let names: Vec<&str> = rules
+        .entries
+        .iter()
+        .map(|e| e.config.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["flyer"],
+        "the renamed entry of the deleted one is gone"
+    );
+    assert_eq!(rules.entries[0].origin, Some(0));
+    assert_eq!(rules.entries[0].config.input_dir, PathBuf::from("/b/in"));
+}

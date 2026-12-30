@@ -687,6 +687,7 @@ ui-rules-enabled = Aktiv
 ui-rules-input-dir = Eingangsordner
 ui-rules-dir-pick = Ordner wählen
 ui-rules-filter-glob = Dateimuster
+ui-rules-filter-glob-hint = Ein Muster je Zeile, zum Beispiel *.pdf oder *.{"{"}tif,tiff{"}"}.
 ui-rules-filter-regex = Regulärer Ausdruck
 ui-rules-mode = Modus
 ui-rules-mode-per-file = Je Datei
