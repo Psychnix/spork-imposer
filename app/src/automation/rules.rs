@@ -220,8 +220,14 @@ impl Rules {
             return;
         }
         let chosen = self.chosen_name().map(str::to_owned);
+        let old = self.base.toml.clone();
         if let Some(fresh) = Self::read(base) {
-            let test = self.test.take();
+            // A file test answered for the saved hot folder; it holds only while the saved
+            // settings it used stay the same.
+            let test = self
+                .test
+                .take()
+                .filter(|(name, _)| same_settings(&old, &toml, name));
             let test_path = std::mem::take(&mut self.test_path);
             *self = fresh;
             self.chosen = chosen.and_then(|name| self.position(&name));
@@ -449,3 +455,12 @@ impl Rules {
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod tests;
+
+/// Whether the hot folder `name` and the service settings read the same in both files.
+fn same_settings(old: &str, new: &str, name: &str) -> bool {
+    let (Ok(old), Ok(new)) = (config::parse(old), config::parse(new)) else {
+        return false;
+    };
+    let find = |c: &config::Config| c.hotfolders.iter().find(|h| h.name == name).cloned();
+    old.service == new.service && find(&old).is_some() && find(&old) == find(&new)
+}

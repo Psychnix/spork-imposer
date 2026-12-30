@@ -731,8 +731,10 @@ impl Link {
             Ok(saved) => {
                 rules.saved(toml, saved.hash, saved.findings, deleted.as_deref());
                 // A check still on its way is about a text before the save: its answer is
-                // dropped, the save brought its own findings.
+                // dropped, the save brought its own findings. So is a file test on its way: it
+                // ran against the settings before the save.
                 self.check_ticket += 1;
+                self.test_ticket += 1;
                 if deleted.is_some() && rules.dirty() {
                     // The kept draft lost a hot folder: its findings are checked again.
                     rules.checked = None;

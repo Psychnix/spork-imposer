@@ -879,6 +879,44 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_file_test_made_before_a_save_is_dropped() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let pending = link.test_ticket;
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/mine".into();
+        link.save_rules(&ctx);
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| !r.saving && !r.dirty())
+        });
+        let generation = link.live.as_ref().unwrap().generation;
+        link.sender
+            .send(Message::Answer(
+                generation,
+                Answer::Tested {
+                    ticket: pending,
+                    hotfolder: "a".to_owned(),
+                    result: Ok(FileTest {
+                        candidate: true,
+                        reasons: Vec::new(),
+                        params: BTreeMap::new(),
+                        template: "template.flat-nup".to_owned(),
+                        sidecar: None,
+                        outputs: None,
+                        output_error: None,
+                    }),
+                },
+            ))
+            .unwrap();
+        frames(&mut link, &ctx, now, true, |_| true);
+        assert!(
+            link.rules().unwrap().test.is_none(),
+            "the test ran against the settings before the save"
+        );
+    }
+
+    #[test]
     fn a_late_answer_to_an_earlier_file_test_is_dropped() {
         let board = board();
         let (_script, mut link, ctx, now) = drafted(&board);

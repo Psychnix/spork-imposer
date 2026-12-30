@@ -329,3 +329,20 @@ fn keeping_the_draft_finds_the_saved_hot_folders_again_in_the_newer_file() {
     assert_eq!(rules.saved_position("booklet"), Some(1));
     assert_eq!(rules.saved_position("flyer"), Some(0));
 }
+
+#[test]
+fn a_file_test_holds_only_while_the_saved_settings_of_its_hot_folder_stay() {
+    let mut rules = Rules::read(base(TEXT, "h1")).expect("readable");
+    rules.test = Some(("flyer".to_owned(), Err("refused".to_owned())));
+    // A save that leaves the flyer as it was keeps the result.
+    let same = TEXT.replace("# The shop.", "# The shop, renamed.");
+    rules.saved(same.clone(), "h2".to_owned(), Vec::new(), None);
+    assert!(rules.test.is_some(), "the flyer did not change");
+    // A save that changes the flyer's template drops it.
+    let changed = same.replace("template.flat-nup", "template.booklet");
+    rules.saved(changed, "h3".to_owned(), Vec::new(), None);
+    assert!(
+        rules.test.is_none(),
+        "the result was made with the old template"
+    );
+}
