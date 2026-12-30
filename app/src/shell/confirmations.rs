@@ -62,6 +62,8 @@ questions! {
     Changed => ALWAYS_ASKED,
     /// Overwriting a file that changed.
     Overwrite => ALWAYS_ASKED,
+    /// The program ends with unsaved rules of the hot folders.
+    UnsavedRules => ALWAYS_ASKED,
     /// Taking a lock over.
     TakeOver => ALWAYS_ASKED,
     /// Files of an export exist.

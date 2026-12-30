@@ -6,6 +6,7 @@
 pub mod control;
 pub mod desk;
 pub mod link;
+pub mod rules;
 #[cfg(test)]
 pub(crate) mod testing;
 

@@ -5,7 +5,9 @@
 //! and "Im Programm ausführen"; without a connection the state "Kein Hotfolder-Dienst
 //! verbunden". Below the head the list of the hot folders: state, name, input folder, waiting
 //! and running jobs, errors in 24 hours, with "Anhalten"/"Fortsetzen" and "Eingangsordner
-//! öffnen". Errors in the configuration stand on top and make the list read-only.
+//! öffnen". Errors in the configuration stand on top and make the list read-only. "Neu",
+//! "Bearbeiten" and "Duplizieren" open the rule editor; "Löschen" deletes a hot folder from the
+//! configuration after a question.
 
 pub mod common;
 
@@ -13,6 +15,7 @@ use egui::{Id, RichText, Ui};
 
 use crate::automation::desk::{Act, Ask};
 use crate::automation::link::Kind;
+use crate::automation::rules::RulesOp;
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{size, space};
@@ -122,8 +125,20 @@ fn list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         ui.add_space(space::S2);
     }
     let rows = &live.status.hotfolders;
+    let editable = link.rules().is_some_and(|r| !r.saving);
     if rows.is_empty() {
         common::note(ui, t, &texts.get("ui-hotfolder-none"));
+        ui.vertical_centered(|ui| {
+            if ui
+                .add_enabled(
+                    editable,
+                    egui::Button::new(texts.get("ui-hotfolder-create")),
+                )
+                .clicked()
+            {
+                out.push(Out::Rules(RulesOp::New));
+            }
+        });
         return;
     }
     let id = Id::unique("hotfolder-list");
@@ -187,7 +202,43 @@ fn list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         let name = rows[at].name.clone();
         ui.data_mut(|d| d.insert_temp(chosen_id, name));
     }
-    let Some(row) = picked.row.or(current).map(|at| &rows[at]) else {
+    if editable && let Some(at) = picked.open {
+        out.push(Out::Rules(RulesOp::Choose(rows[at].name.clone())));
+    }
+    let row = picked.row.or(current).map(|at| &rows[at]);
+    let asking_id = id.with("asking");
+    let mut asking: Option<String> = ui.data(|d| d.get_temp(asking_id)).flatten();
+    editing_row(ui, texts, out, editable, row, &mut asking);
+    if editable && let Some(at) = picked.delete {
+        asking = Some(rows[at].name.clone());
+    }
+    if let Some(name) = asking.clone() {
+        let mut close = false;
+        egui::Modal::new(id.with("ask")).show(ui.ctx(), |ui| {
+            ui.label(
+                RichText::new(texts.fmt("ui-hotfolder-delete-ask", &[("name", &name)]))
+                    .color(t.text_primary),
+            );
+            ui.label(RichText::new(texts.get("ui-hotfolder-delete-note")).color(t.text_secondary));
+            ui.add_space(space::S2);
+            ui.horizontal(|ui| {
+                if ui.button(texts.get("ui-hotfolder-delete-yes")).clicked() {
+                    out.push(Out::Rules(RulesOp::Delete(name.clone())));
+                    close = true;
+                }
+                if ui.button(texts.get("ui-hotfolder-delete-no")).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            asking = None;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(asking_id, asking));
+    let Some(row) = row else {
         ui.label(RichText::new(texts.get("ui-hotfolder-choose")).color(t.text_secondary));
         return;
     };
@@ -214,6 +265,52 @@ fn list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             && let Some(input) = input
         {
             out.push(Out::Open(input.display().to_string()));
+        }
+    });
+}
+
+/// The buttons that change the configuration: "Neu", "Bearbeiten", "Duplizieren" and
+/// "Löschen" (12.1); "Löschen" puts the name into `asking`, for the question.
+fn editing_row(
+    ui: &mut Ui,
+    texts: &crate::texts::Texts,
+    out: &mut Vec<Out>,
+    editable: bool,
+    row: Option<&spork_automation::control::HotfolderInfo>,
+    asking: &mut Option<String>,
+) {
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(editable, egui::Button::new(texts.get("ui-hotfolder-new")))
+            .clicked()
+        {
+            out.push(Out::Rules(RulesOp::New));
+        }
+        let chosen = row.filter(|_| editable);
+        for (key, op) in [
+            (
+                "ui-hotfolder-edit",
+                RulesOp::Choose as fn(String) -> RulesOp,
+            ),
+            ("ui-hotfolder-duplicate", RulesOp::Duplicate),
+        ] {
+            if ui
+                .add_enabled(chosen.is_some(), egui::Button::new(texts.get(key)))
+                .clicked()
+                && let Some(row) = chosen
+            {
+                out.push(Out::Rules(op(row.name.clone())));
+            }
+        }
+        if ui
+            .add_enabled(
+                chosen.is_some(),
+                egui::Button::new(texts.get("ui-hotfolder-delete")),
+            )
+            .clicked()
+            && let Some(row) = chosen
+        {
+            *asking = Some(row.name.clone());
         }
     });
 }

@@ -5,6 +5,7 @@
 //! Unknown keys are errors. [`parse`] reads the text, [`validate`] checks the meaning against an
 //! [`Environment`].
 
+mod edit;
 mod environment;
 mod validate;
 
@@ -15,6 +16,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub use edit::{Edited, write_hotfolders};
 pub use environment::{
     Environment, RealEnvironment, TemplateInfo, TemplateParam, TemplateParamKind,
 };
@@ -166,6 +168,39 @@ pub struct HotfolderConfig {
     /// Actions after a failed job.
     #[serde(default)]
     pub on_error: Vec<Action>,
+}
+
+impl HotfolderConfig {
+    /// A hot folder with the defaults of spec 3.2 and empty folders and template, which the
+    /// check reports until they are filled in (the rule editor's "Neu", spec 12.1).
+    #[must_use]
+    pub fn blank(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            enabled: true,
+            input_dir: PathBuf::new(),
+            template: String::new(),
+            params: BTreeMap::new(),
+            profile: String::new(),
+            output_dir: PathBuf::new(),
+            output_pattern: String::new(),
+            done: Done::Dir(PathBuf::new()),
+            error_dir: PathBuf::new(),
+            mode: Mode::default(),
+            stability: Stability::default(),
+            filter: Filter::default(),
+            filename_vars: String::new(),
+            sidecar: yes(),
+            data: None,
+            concurrency: one(),
+            timeout_minutes: ten_minutes(),
+            memory_mb: default_memory_mb(),
+            max_file_mb: default_max_file_mb(),
+            polling_only: false,
+            post_actions: Vec::new(),
+            on_error: Vec::new(),
+        }
+    }
 }
 
 /// Grouping of the inputs into jobs.

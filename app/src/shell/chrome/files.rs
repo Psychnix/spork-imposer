@@ -325,12 +325,21 @@ impl Shell {
             return;
         }
         // The list of jobs with changes may lag behind an edit that was just made, so the
-        // window closes without a question only when no job is open at all.
-        if self.connection.state().documents.is_empty() {
+        // window closes without a question only when no job is open at all and the rules of
+        // the hot folders have nothing unsaved.
+        if self.connection.state().documents.is_empty() && !self.unsaved_rules() {
             return;
         }
         ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         self.quit_request(ctx);
+    }
+
+    /// The rule editor holds changes that are not in the configuration file yet.
+    fn unsaved_rules(&self) -> bool {
+        self.automation
+            .link
+            .rules()
+            .is_some_and(|r| r.dirty() || r.saving)
     }
 
     /// The documents with unsaved changes, in tab order.
@@ -757,6 +766,15 @@ impl Shell {
         if self.busy_with_files() {
             return;
         }
+        if self.unsaved_rules() {
+            self.open_prompt(Prompt::UnsavedRules);
+            return;
+        }
+        self.quit_jobs(ctx);
+    }
+
+    /// The part of quitting that asks about the jobs.
+    fn quit_jobs(&mut self, ctx: &Context) {
         let items = self.unsaved();
         if !items.is_empty() {
             self.open_prompt(Prompt::Unsaved {
@@ -1094,6 +1112,12 @@ impl Shell {
             (Purpose::SaveBackup, Some(path)) => self.picked_save_backup(&path),
             (Purpose::OpenBackup, Some(path)) => self.picked_restore(&path),
             (Purpose::TeamFolder, Some(folder)) => self.add_team_folder(&folder),
+            (Purpose::TestFile, Some(path)) => self.test_rule_file(ctx, path),
+            (Purpose::RuleDir(dir), Some(path)) => {
+                if let Some(rules) = self.automation.link.rules_mut() {
+                    rules.set_dir(dir, path, std::time::Instant::now());
+                }
+            }
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
@@ -1195,7 +1219,13 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
-            (Purpose::RegistrationSheet(..) | Purpose::TeamFolder, None) => {}
+            (
+                Purpose::RegistrationSheet(..)
+                | Purpose::TeamFolder
+                | Purpose::TestFile
+                | Purpose::RuleDir(_),
+                None,
+            ) => {}
             (Purpose::OpenAfterExport, Some(path)) => {
                 let mut settings = self.connection.state().settings.clone();
                 settings.open_after_export = Some(path.to_string_lossy().into_owned());
@@ -1486,6 +1516,11 @@ impl Shell {
             (Prompt::ResetExample { name, .. }, Reply::Overwrite) => self.reset_example(name),
             (Prompt::ResetExample { name, .. }, Reply::Open) => self.open_old_example(name),
             (Prompt::ResetExample { .. }, _) => {}
+            (Prompt::UnsavedRules, Reply::Discard) => {
+                self.automation.link.discard_rules(ctx);
+                self.quit_jobs(ctx);
+            }
+            (Prompt::UnsavedRules, _) => {}
             (Prompt::RestoreFiles { .. }, reply) => self.answered_restore_files(ctx, reply),
             (Prompt::ReplaceAssets { .. }, reply) => self.answered_replace_assets(reply),
             (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),

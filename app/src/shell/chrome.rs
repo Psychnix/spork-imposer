@@ -69,6 +69,9 @@ pub enum Out {
     FindInLog(String),
     /// Read what the automation panels show again (`F5`, `hotfolder.md` 12.6).
     ReloadAutomation,
+    /// Change the draft of the rule editor, save it, or delete a hot folder (`hotfolder.md`
+    /// 12.1, 12.2).
+    Rules(crate::automation::rules::RulesOp),
     /// Send a request to the session.
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
@@ -1798,6 +1801,7 @@ impl Shell {
             Out::Automation(ask) => self.automation.link.ask(ctx, ask),
             Out::FindInLog(text) => self.automation.link.find_in_log(&text),
             Out::ReloadAutomation => self.automation.link.reload(ctx),
+            Out::Rules(op) => self.rules_op(ctx, op),
             Out::Recovery(op) => self.recovery_op(op),
             Out::Hint(doc, op) => self.hint(ctx, doc, op),
             Out::Page(op) => self.page_op(&op),

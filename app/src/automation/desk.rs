@@ -42,6 +42,24 @@ pub enum Ask {
     Stats,
     /// An action on a hot folder or a job.
     Act(Act),
+    /// Check the draft of the rule editor (`validate_config`).
+    Check(String),
+    /// Save a configuration text over the file read as `base_hash` (`save_config`).
+    Save {
+        /// The text.
+        toml: String,
+        /// The hash of the file it was made from.
+        base_hash: String,
+        /// The hot folder this save deletes, if that is all it does.
+        deleted: Option<String>,
+    },
+    /// How a hot folder would take a file (`test_file`).
+    Test {
+        /// Name of the hot folder.
+        hotfolder: String,
+        /// The file.
+        path: PathBuf,
+    },
 }
 
 /// An action of the panels.

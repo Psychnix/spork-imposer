@@ -266,6 +266,10 @@ pub struct Board {
     pub refuse: Mutex<Option<ControlError>>,
     /// While set, `list_jobs` and `get_job` wait (see [`Board::hold`]).
     pub held: (Mutex<bool>, Condvar),
+    /// The number of saves: the hash of the file is `hash` before the first, `hash-N` after.
+    pub saves: Mutex<u32>,
+    /// The answer of `test_file`; refused while unset.
+    pub tested: Mutex<Option<FileTest>>,
 }
 
 impl Board {
@@ -276,6 +280,21 @@ impl Board {
     fn act(&self, call: String) -> Result<(), ControlError> {
         self.note(call);
         self.refuse.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    /// The hash of the configuration file now.
+    #[must_use]
+    pub fn hash(&self) -> String {
+        match *self.saves.lock().unwrap() {
+            0 => "hash".to_owned(),
+            n => format!("hash-{n}"),
+        }
+    }
+
+    /// Another client saves `toml`.
+    pub fn saved_elsewhere(&self, toml: &str) {
+        toml.clone_into(&mut self.toml.lock().unwrap());
+        *self.saves.lock().unwrap() += 1;
     }
 
     /// The calls so far.
@@ -368,18 +387,39 @@ impl AutomationClient for Board {
         }
         Ok(ConfigText {
             toml: self.toml.lock().unwrap().clone(),
-            hash: "hash".to_owned(),
+            hash: self.hash(),
             base_dir: None,
         })
     }
     fn validate_config(&self, _: &str) -> Result<Vec<Finding>, ControlError> {
+        self.note("validate_config".to_owned());
         Ok(self.findings.lock().unwrap().clone())
     }
-    fn save_config(&self, _: &str, _: &str) -> Result<Saved, ControlError> {
-        Err(refused())
+    fn save_config(&self, toml: &str, base_hash: &str) -> Result<Saved, ControlError> {
+        self.note(format!("save_config {base_hash}"));
+        if base_hash != self.hash() {
+            return Err(ControlError::new(ErrorCode::Conflict, "changed"));
+        }
+        let findings = self.findings.lock().unwrap().clone();
+        if findings
+            .iter()
+            .any(|f| f.severity == spork_automation::Severity::Error)
+        {
+            return Err(ControlError {
+                code: ErrorCode::InvalidConfig,
+                message: "the configuration has errors".to_owned(),
+                findings,
+            });
+        }
+        self.saved_elsewhere(toml);
+        Ok(Saved {
+            hash: self.hash(),
+            findings,
+        })
     }
-    fn test_file(&self, _: &str, _: &Path) -> Result<FileTest, ControlError> {
-        Err(refused())
+    fn test_file(&self, hotfolder: &str, path: &Path) -> Result<FileTest, ControlError> {
+        self.note(format!("test_file {hotfolder} {}", path.display()));
+        self.tested.lock().unwrap().clone().ok_or_else(refused)
     }
     fn subscribe(&self) -> Receiver<Notification> {
         mpsc::channel().1
