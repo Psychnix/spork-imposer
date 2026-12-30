@@ -933,6 +933,26 @@ error_dir = "/hot/a/error"
         );
     }
 
+    #[test]
+    fn a_check_lost_with_the_link_is_made_again() {
+        let board = board();
+        let (script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/lost".into();
+        link.tick_rules(&ctx, now + crate::automation::rules::CHECK_DELAY);
+        assert!(
+            link.rules().unwrap().changed_at.is_none(),
+            "the check is on its way"
+        );
+        script.end();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_none());
+        assert!(
+            link.rules().unwrap().changed_at.is_some(),
+            "the draft is due for a check again"
+        );
+    }
+
     fn desk_stamp(at: Timestamp) -> String {
         crate::automation::desk::stamp(at)
     }

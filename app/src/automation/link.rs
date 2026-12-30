@@ -515,6 +515,11 @@ impl Link {
         // The answer of a save on the lost connection is dropped: the draft may be saved again.
         if let Some(rules) = self.rules.as_mut() {
             rules.saving = false;
+            // A check on its way is dropped with the connection: the kept draft is checked
+            // again once there is a link.
+            if rules.dirty() && rules.changed_at.is_none() {
+                rules.changed_at = Some(Instant::now());
+            }
         }
     }
 

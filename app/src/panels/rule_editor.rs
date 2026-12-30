@@ -640,9 +640,9 @@ fn template_rows(ui: &mut Ui, env: &Env<'_>, config: &mut HotfolderConfig, out: 
                 match parameter.kind {
                     ParamKind::Bool => {
                         let mut on = if value.is_empty() {
-                            default == "true"
+                            switched_on(&default)
                         } else {
-                            value == "true"
+                            switched_on(&value)
                         };
                         let changed = ui.checkbox(&mut on, "").labelled_by(label.id).changed();
                         if changed {
@@ -907,9 +907,27 @@ fn reason_text(texts: &Texts, reason: &str) -> String {
     }
 }
 
+/// Reads a yes/no parameter with the spellings the template instantiation accepts.
+fn switched_on(text: &str) -> bool {
+    matches!(
+        text.trim().to_lowercase().as_str(),
+        "true" | "ja" | "1" | "yes" | "on"
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::glob_list;
+    use super::{glob_list, switched_on};
+
+    #[test]
+    fn yes_no_parameters_read_every_spelling_of_yes() {
+        for text in ["true", "TRUE", "yes", "1", "on", " Ja "] {
+            assert!(switched_on(text), "{text}");
+        }
+        for text in ["false", "no", "0", "off", "nein", ""] {
+            assert!(!switched_on(text), "{text}");
+        }
+    }
 
     #[test]
     fn file_patterns_are_one_per_line_and_keep_their_commas() {
