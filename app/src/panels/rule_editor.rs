@@ -133,7 +133,7 @@ fn head(ui: &mut Ui, env: &Env<'_>, rules: &Rules, out: &mut Vec<Out>) {
                         .selectable_label(rules.chosen == Some(at), label(entry))
                         .clicked()
                     {
-                        out.push(Out::Rules(RulesOp::Choose(entry.config.name.clone())));
+                        out.push(Out::Rules(RulesOp::Pick(at)));
                     }
                 }
             });

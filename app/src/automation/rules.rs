@@ -36,11 +36,13 @@ pub enum Dir {
 /// What the rule editor and the hot folder list ask the shell for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RulesOp {
-    /// Show this hot folder in the editor.
+    /// Show the saved hot folder of this name in the editor (from the hot folder list).
     Choose(String),
+    /// Show the draft entry at this place in the editor (from the editor's own chooser).
+    Pick(usize),
     /// A new hot folder with the defaults ("Neu").
     New,
-    /// A copy of this hot folder ("Duplizieren").
+    /// A copy of the saved hot folder of this name ("Duplizieren", from the list).
     Duplicate(String),
     /// Delete this hot folder from the configuration (after the question).
     Delete(String),
@@ -254,6 +256,13 @@ impl Rules {
     #[must_use]
     pub fn position(&self, name: &str) -> Option<usize> {
         self.entries.iter().position(|e| e.config.name == name)
+    }
+
+    /// The draft entry that came from the saved hot folder `name`, also when the
+    /// draft renamed it or gave its name to another entry.
+    pub fn saved_position(&self, name: &str) -> Option<usize> {
+        let origin = Self::read(self.base.clone())?.position(name)?;
+        self.entries.iter().position(|e| e.origin == Some(origin))
     }
 
     /// Puts the edited fields of the hot folder at `at` into the draft, if they changed.

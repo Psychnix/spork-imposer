@@ -266,3 +266,25 @@ fn a_delete_takes_out_the_entry_of_the_saved_hot_folder_even_when_renamed() {
     assert_eq!(rules.entries[0].origin, Some(0));
     assert_eq!(rules.entries[0].config.input_dir, PathBuf::from("/b/in"));
 }
+
+#[test]
+fn the_list_finds_a_saved_hot_folder_by_its_place_in_the_file_even_when_renamed() {
+    let two = format!(
+        "{TEXT}\n[[hotfolder]]\nname = \"booklet\"\ninput_dir = \"/b/in\"\ntemplate = \"t\"\n\
+         output_dir = \"/b/out\"\ndone = \"delete\"\nerror_dir = \"/b/error\"\n"
+    );
+    let mut rules = Rules::read(base(&two, "h1")).expect("readable");
+    let now = Instant::now();
+    // "flyer" is renamed in the draft, and "booklet" takes over its old name.
+    rules.chosen = Some(0);
+    rules.edit(now).expect("chosen").name = "poster".to_owned();
+    rules.chosen = Some(1);
+    rules.edit(now).expect("chosen").name = "flyer".to_owned();
+    assert_eq!(
+        rules.saved_position("flyer"),
+        Some(0),
+        "the saved flyer is now poster"
+    );
+    assert_eq!(rules.saved_position("booklet"), Some(1));
+    assert_eq!(rules.saved_position("poster"), None, "not a saved name");
+}

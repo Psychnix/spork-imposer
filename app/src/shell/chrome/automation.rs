@@ -173,9 +173,14 @@ impl Shell {
         match op {
             RulesOp::Choose(name) => {
                 if let Some(rules) = link.rules_mut() {
-                    rules.chosen = rules.position(&name);
+                    rules.chosen = rules.saved_position(&name);
                 }
                 self.show_automation(ctx, PanelId::RuleEditor);
+            }
+            RulesOp::Pick(at) => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.chosen = (at < rules.entries.len()).then_some(at);
+                }
             }
             RulesOp::New => {
                 if let Some(rules) = link.rules_mut() {
@@ -185,7 +190,7 @@ impl Shell {
             }
             RulesOp::Duplicate(name) => {
                 if let Some(rules) = link.rules_mut()
-                    && let Some(at) = rules.position(&name)
+                    && let Some(at) = rules.saved_position(&name)
                 {
                     rules.duplicate(at, now);
                 }
