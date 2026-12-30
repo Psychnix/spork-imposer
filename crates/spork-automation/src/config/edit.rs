@@ -89,13 +89,21 @@ pub fn write_service(text: &str, service: &ServiceConfig) -> Result<String, Find
     let defaults = plain_table(&ServiceConfig::default())?;
     let mut table = Table::new();
     for (key, item) in &fresh {
-        let kept = old.as_ref().and_then(|o| o.get(key));
+        let kept = old
+            .as_ref()
+            .and_then(|o| Some((o.key(key)?.clone(), o.get(key)?)));
         match kept {
-            Some(kept) if same_value(kept, item) => {
-                table.insert(key, kept.clone());
+            // The key keeps its comment above it and its spaces.
+            Some((name, kept)) if same_value(kept, item) => {
+                table.insert_formatted(&name, kept.clone());
             }
-            Some(_) => {
-                table.insert(key, item.clone());
+            Some((name, kept)) => {
+                // The new value keeps the comment after it.
+                let mut item = item.clone();
+                if let (Some(value), Some(was)) = (item.as_value_mut(), kept.as_value()) {
+                    *value.decor_mut() = was.decor().clone();
+                }
+                table.insert_formatted(&name, item);
             }
             None if defaults.get(key).is_some_and(|d| same_value(d, item)) => {}
             None => {
@@ -254,12 +262,13 @@ error_dir = "/hot/booklet/error"
     #[test]
     fn a_changed_service_keeps_its_comments_and_writes_only_what_differs() {
         let mut service = parse(TEXT).expect("parse").service;
+        service.retention_days = 7;
         service.poll_seconds = 2.5;
         service.library_dirs = vec![PathBuf::from("/team/library")];
         let written = write_service(TEXT, &service).expect("write");
         assert!(
-            written.contains("retention_days = 14 # two weeks"),
-            "{written}"
+            written.contains("retention_days = 7 # two weeks"),
+            "the changed key keeps its comment: {written}"
         );
         assert!(written.contains("poll_seconds = 2.5"), "{written}");
         assert!(
@@ -291,7 +300,7 @@ error_dir = "/hot/booklet/error"
     fn a_key_of_the_file_stays_written_also_at_its_default() {
         let written = write_service(TEXT, &ServiceConfig::default()).expect("write");
         assert!(
-            written.contains("[service]\nretention_days = 30\n"),
+            written.contains("[service]\nretention_days = 30 # two weeks\n"),
             "{written}"
         );
         assert_eq!(

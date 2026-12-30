@@ -95,9 +95,29 @@ fn word(text: &str, windows: bool) -> String {
 #[must_use]
 pub fn quote(path: &str, windows: bool) -> String {
     if windows {
-        // A backslash before the closing quote would escape it (`C:\`): double them.
-        let trailing = path.len() - path.trim_end_matches('\\').len();
-        format!("\"{path}{}\"", "\\".repeat(trailing))
+        // The rules of the Windows command line: backslashes stay as they are unless a quote
+        // follows; before a quote of the text they are doubled and the quote escaped, before
+        // the closing quote they are doubled (`C:\`).
+        let mut out = String::from("\"");
+        let mut slashes = 0;
+        for c in path.chars() {
+            match c {
+                '\\' => slashes += 1,
+                '"' => {
+                    out.push_str(&"\\".repeat(slashes * 2 + 1));
+                    out.push('"');
+                    slashes = 0;
+                }
+                _ => {
+                    out.push_str(&"\\".repeat(slashes));
+                    out.push(c);
+                    slashes = 0;
+                }
+            }
+        }
+        out.push_str(&"\\".repeat(slashes * 2));
+        out.push('"');
+        out
     } else {
         let mut out = String::from("\"");
         for c in path.chars() {
@@ -172,8 +192,21 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_with_quotes_keeps_them_on_windows() {
+        let form = CliForm {
+            template: "t".to_owned(),
+            params: BTreeMap::from([("title".to_owned(), r#"Say "Hello""#.to_owned())]),
+            ..CliForm::default()
+        };
+        let call = form.command(EMPTY, true);
+        assert!(call.contains(r#"--set "title=Say \"Hello\"""#), "{call}");
+    }
+
+    #[test]
     fn paths_are_quoted_for_the_system() {
         assert_eq!(quote(r"C:\out\", true), r#""C:\out\\""#);
+        // A quote of the text is escaped, and so are the backslashes before it.
+        assert_eq!(quote(r#"a\"b"#, true), r#""a\\\"b""#);
         assert_eq!(quote(r#"/a "b" $c"#, false), r#""/a \"b\" \$c""#);
         let form = CliForm {
             template: "t".to_owned(),
