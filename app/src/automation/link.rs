@@ -209,6 +209,7 @@ enum Answer {
         result: Result<Saved, ControlError>,
     },
     Tested {
+        ticket: u64,
         hotfolder: String,
         result: Result<FileTest, ControlError>,
     },
@@ -288,6 +289,8 @@ pub struct Link {
     rules: Option<Rules>,
     /// The number of the latest check of the draft: older answers are dropped.
     check_ticket: u64,
+    /// The number of the latest file test: an answer to an earlier one is dropped.
+    test_ticket: u64,
 }
 
 impl std::fmt::Debug for Link {
@@ -334,6 +337,7 @@ impl Link {
             wanted_job: None,
             rules: None,
             check_ticket: 0,
+            test_ticket: 0,
         }
     }
 
@@ -678,8 +682,14 @@ impl Link {
                 deleted,
                 result,
             } => self.saved(ctx, toml, deleted, result, events),
-            Answer::Tested { hotfolder, result } => {
-                if let Some(rules) = self.rules.as_mut() {
+            Answer::Tested {
+                ticket,
+                hotfolder,
+                result,
+            } => {
+                if ticket == self.test_ticket
+                    && let Some(rules) = self.rules.as_mut()
+                {
                     rules.test = Some((hotfolder, result.map_err(|e| e.to_string())));
                 }
             }
@@ -753,6 +763,10 @@ impl Link {
     /// Once per frame of the rule editor: checks the draft once the delay after the last
     /// change has passed.
     pub fn tick_rules(&mut self, ctx: &Context, now: Instant) {
+        // Offline the check waits: the change stays due until the link is back.
+        if self.live.is_none() {
+            return;
+        }
         let Some(rules) = self.rules.as_mut() else {
             return;
         };
@@ -834,6 +848,10 @@ impl Link {
 
     /// Throws the changes of the draft away and reads the file again.
     pub fn discard_rules(&mut self, ctx: &Context) {
+        // A save on its way becomes the draft when it answers: nothing to throw away before.
+        if self.rules.as_ref().is_some_and(|r| r.saving) {
+            return;
+        }
         Rules::discard(&mut self.rules);
         self.ask(ctx, Ask::Config);
     }
@@ -975,10 +993,15 @@ impl Link {
                 toml,
                 deleted,
             }),
-            Ask::Test { hotfolder, path } => Box::new(move || Answer::Tested {
-                result: client.test_file(&hotfolder, &path),
-                hotfolder,
-            }),
+            Ask::Test { hotfolder, path } => {
+                self.test_ticket += 1;
+                let ticket = self.test_ticket;
+                Box::new(move || Answer::Tested {
+                    ticket,
+                    result: client.test_file(&hotfolder, &path),
+                    hotfolder,
+                })
+            }
         };
         let sender = self.sender.clone();
         let ctx = ctx.clone();

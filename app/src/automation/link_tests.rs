@@ -789,6 +789,75 @@ error_dir = "/hot/a/error"
         assert!(rules.dirty());
     }
 
+    #[test]
+    fn discard_waits_for_a_save_on_its_way() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/mine".into();
+        rules.saving = true;
+        link.discard_rules(&ctx);
+        let rules = link.rules().unwrap();
+        assert!(rules.saving);
+        assert!(rules.dirty(), "the draft is not thrown away under the save");
+    }
+
+    #[test]
+    fn a_late_answer_to_an_earlier_file_test_is_dropped() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let test = |candidate: bool| FileTest {
+            candidate,
+            reasons: Vec::new(),
+            params: BTreeMap::new(),
+            template: "template.flat-nup".to_owned(),
+            sidecar: None,
+            outputs: None,
+            output_error: None,
+        };
+        *board.tested.lock().unwrap() = Some(test(true));
+        link.test_file(&ctx, "a", "/hot/a/in/first.pdf".into());
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| r.test.is_some())
+        });
+        link.test_file(&ctx, "a", "/hot/a/in/second.pdf".into());
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| r.test.is_some())
+        });
+        // The answer to the first test comes last.
+        let generation = link.live.as_ref().unwrap().generation;
+        link.sender
+            .send(Message::Answer(
+                generation,
+                Answer::Tested {
+                    ticket: 1,
+                    hotfolder: "a".to_owned(),
+                    result: Ok(test(false)),
+                },
+            ))
+            .unwrap();
+        frames(&mut link, &ctx, now, true, |_| true);
+        let (_, answer) = link.rules().unwrap().test.clone().unwrap();
+        assert!(answer.unwrap().candidate, "the second test's answer stays");
+    }
+
+    #[test]
+    fn a_change_made_offline_is_checked_once_the_link_is_back() {
+        let board = board();
+        let (script, mut link, ctx, now) = drafted(&board);
+        script.end();
+        frames(&mut link, &ctx, now, true, |l| l.live().is_none());
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/offline".into();
+        link.tick_rules(&ctx, now + crate::automation::rules::CHECK_DELAY);
+        assert!(
+            link.rules().unwrap().changed_at.is_some(),
+            "the check stays due while there is no link"
+        );
+    }
+
     fn desk_stamp(at: Timestamp) -> String {
         crate::automation::desk::stamp(at)
     }

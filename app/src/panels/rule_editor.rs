@@ -160,7 +160,10 @@ fn head(ui: &mut Ui, env: &Env<'_>, rules: &Rules, out: &mut Vec<Out>) {
             out.push(Out::Rules(RulesOp::Save));
         }
         if ui
-            .add_enabled(dirty, egui::Button::new(texts.get("ui-rules-discard")))
+            .add_enabled(
+                dirty && !rules.saving,
+                egui::Button::new(texts.get("ui-rules-discard")),
+            )
             .clicked()
         {
             out.push(Out::Rules(RulesOp::Discard));
