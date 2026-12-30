@@ -134,7 +134,15 @@ impl Rules {
         let chosen = slot
             .as_ref()
             .and_then(|r| r.chosen_name().map(str::to_owned));
-        let test = slot.as_mut().and_then(|r| r.test.take());
+        // A file test holds only while the settings it used read the same in the new file.
+        let old = slot
+            .as_ref()
+            .map(|r| r.base.toml.clone())
+            .unwrap_or_default();
+        let test = slot
+            .as_mut()
+            .and_then(|r| r.test.take())
+            .filter(|(name, _)| same_settings(&old, &base.toml, name));
         let test_path = slot
             .as_mut()
             .map(|r| std::mem::take(&mut r.test_path))
@@ -161,6 +169,11 @@ impl Rules {
                     .map(|e| e.config.name.clone());
                 entry.origin = name.and_then(|n| new.as_ref()?.position(&n));
             }
+            let saved = &self.base.toml;
+            self.test = self
+                .test
+                .take()
+                .filter(|(name, _)| same_settings(saved, &newer.toml, name));
             self.base = newer;
         }
         self.conflict = false;

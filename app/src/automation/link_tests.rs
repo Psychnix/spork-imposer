@@ -917,6 +917,41 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_file_test_made_before_a_newer_file_was_read_is_dropped() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let pending = link.test_ticket;
+        // Another client saved the file meanwhile.
+        board
+            .toml
+            .lock()
+            .unwrap()
+            .push_str("\n# Changed elsewhere.\n");
+        *board.saves.lock().unwrap() += 1;
+        link.ask(&ctx, Ask::Config);
+        let hash = link.rules().unwrap().base.hash.clone();
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| r.base.hash != hash)
+        });
+        let generation = link.live.as_ref().unwrap().generation;
+        link.sender
+            .send(Message::Answer(
+                generation,
+                Answer::Tested {
+                    ticket: pending,
+                    hotfolder: "a".to_owned(),
+                    result: Err(ControlError::new(ErrorCode::NoSuchJob, "late")),
+                },
+            ))
+            .unwrap();
+        frames(&mut link, &ctx, now, true, |_| true);
+        assert!(
+            link.rules().unwrap().test.is_none(),
+            "the test ran against the settings before"
+        );
+    }
+
+    #[test]
     fn a_late_answer_to_an_earlier_file_test_is_dropped() {
         let board = board();
         let (_script, mut link, ctx, now) = drafted(&board);

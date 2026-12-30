@@ -346,3 +346,27 @@ fn a_file_test_holds_only_while_the_saved_settings_of_its_hot_folder_stay() {
         "the result was made with the old template"
     );
 }
+
+#[test]
+fn a_file_test_holds_only_while_a_newer_file_keeps_its_settings() {
+    let mut slot = Rules::read(base(TEXT, "h1"));
+    slot.as_mut().expect("readable").test = Some(("flyer".to_owned(), Err("refused".to_owned())));
+    let same = TEXT.replace("# The shop.", "# The shop, renamed.");
+    Rules::adopt(&mut slot, base(&same, "h2"));
+    assert!(
+        slot.as_ref().expect("read").test.is_some(),
+        "the flyer did not change"
+    );
+    let changed = same.replace("template.flat-nup", "template.booklet");
+    Rules::adopt(&mut slot, base(&changed, "h3"));
+    assert!(
+        slot.as_ref().expect("read").test.is_none(),
+        "another client changed the template"
+    );
+    // Keeping a draft over a newer file checks the same.
+    let rules = slot.as_mut().expect("read");
+    rules.test = Some(("flyer".to_owned(), Err("refused".to_owned())));
+    rules.newer = Some(base(TEXT, "h4"));
+    rules.keep(Instant::now());
+    assert!(rules.test.is_none(), "the newer file has another template");
+}

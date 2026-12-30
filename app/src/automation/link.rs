@@ -581,7 +581,12 @@ impl Link {
                 Ok((text, folders)) => {
                     self.failures.remove(&Kind::Config);
                     self.desk.folders = Some(folders);
+                    let before = self.rules.as_ref().map(|r| r.base.hash.clone());
                     Rules::adopt(&mut self.rules, text);
+                    if self.rules.as_ref().map(|r| r.base.hash.clone()) != before {
+                        // A file test on its way ran against the settings before.
+                        self.test_ticket += 1;
+                    }
                 }
                 Err(e) => {
                     self.failures.insert(Kind::Config, e.to_string());
