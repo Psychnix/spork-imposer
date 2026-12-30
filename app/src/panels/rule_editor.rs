@@ -308,14 +308,20 @@ fn form(
             ui.add(
                 egui::DragValue::new(&mut config.stability.interval_seconds)
                     .range(0.1..=3600.0)
+                    .clamp_existing_to_range(false)
                     .speed(0.1)
                     .suffix(" s"),
             );
-            ui.add(egui::DragValue::new(&mut config.stability.checks).range(1..=100))
-                .on_hover_text(texts.get("ui-rules-stability-checks"));
+            ui.add(
+                egui::DragValue::new(&mut config.stability.checks)
+                    .range(1..=100)
+                    .clamp_existing_to_range(false),
+            )
+            .on_hover_text(texts.get("ui-rules-stability-checks"));
             ui.add(
                 egui::DragValue::new(&mut config.stability.max_wait_minutes)
                     .range(0.1..=10_080.0)
+                    .clamp_existing_to_range(false)
                     .suffix(" min"),
             )
             .on_hover_text(texts.get("ui-rules-stability-wait"));
@@ -415,7 +421,11 @@ fn form(
     group(ui, "ui-rules-group-limits", &mut |ui| {
         ui.horizontal(|ui| {
             ui.label(texts.get("ui-rules-concurrency"));
-            ui.add(egui::DragValue::new(&mut config.concurrency).range(1..=64));
+            ui.add(
+                egui::DragValue::new(&mut config.concurrency)
+                    .range(1..=64)
+                    .clamp_existing_to_range(false),
+            );
         });
         finds(ui, "concurrency");
         ui.horizontal(|ui| {
@@ -423,6 +433,7 @@ fn form(
             ui.add(
                 egui::DragValue::new(&mut config.timeout_minutes)
                     .range(0.1..=10_080.0)
+                    .clamp_existing_to_range(false)
                     .suffix(" min"),
             );
         });
@@ -468,6 +479,7 @@ fn number_row(ui: &mut Ui, texts: &Texts, key: &str, value: &mut u64, suffix: &s
         ui.add(
             egui::DragValue::new(value)
                 .range(1..=1_048_576)
+                .clamp_existing_to_range(false)
                 .suffix(suffix),
         );
     });
@@ -534,6 +546,7 @@ fn mode_row(ui: &mut Ui, texts: &Texts, mode: &mut Mode) {
             ui.add(
                 egui::DragValue::new(quiet_seconds)
                     .range(0.1..=86_400.0)
+                    .clamp_existing_to_range(false)
                     .suffix(" s"),
             );
         });

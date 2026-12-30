@@ -725,6 +725,13 @@ impl Link {
         match result {
             Ok(saved) => {
                 rules.saved(toml, saved.hash, saved.findings, deleted.as_deref());
+                if deleted.is_some() && rules.dirty() {
+                    // The kept draft lost a hot folder: its findings are checked again, and a
+                    // check still on its way is about the text before the delete.
+                    rules.checked = None;
+                    rules.changed(Instant::now());
+                    self.check_ticket += 1;
+                }
                 events.push(Event::Saved(deleted, Ok(())));
                 // The folders of the other panels follow the saved file.
                 self.ask(ctx, Ask::Config);

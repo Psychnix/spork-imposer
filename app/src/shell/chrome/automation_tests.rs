@@ -183,8 +183,12 @@ error_dir = "/hot/flyer/error"
     /// The shell in the automation workspace, connected to a service in memory with a waiting
     /// job and a failed one.
     fn opened() -> (Arc<Board>, Scripted, Harness<'static, Shell>) {
+        opened_with(CONFIG)
+    }
+
+    fn opened_with(config: &str) -> (Arc<Board>, Scripted, Harness<'static, Shell>) {
         let board = Board::default();
-        CONFIG.clone_into(&mut board.toml.lock().unwrap());
+        config.clone_into(&mut board.toml.lock().unwrap());
         let mut failed = line(
             1,
             "2026-12-29T09:00:00Z",
@@ -462,6 +466,31 @@ error_dir = "/hot/flyer/error"
                 .is_some_and(|r| !r.findings().is_empty())
         });
         h.get_by_label_contains("⚠");
+    }
+
+    #[test]
+    fn opening_a_hot_folder_keeps_numbers_outside_the_field_ranges() {
+        // Valid in the file, but below the steps the fields offer.
+        let config = CONFIG.replace(
+            "error_dir = \"/hot/flyer/error\"\n",
+            "error_dir = \"/hot/flyer/error\"\ntimeout_minutes = 0.05\n",
+        );
+        assert!(config.contains("timeout_minutes = 0.05"));
+        let (_board, _script, mut h) = opened_with(&config);
+        settle(&mut h, |s| s.automation().rules().is_some());
+        h.get_by(|n| {
+            n.label().as_deref() == Some("flyer") && n.role() == egui::accesskit::Role::Button
+        })
+        .click();
+        h.run_steps(3);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| r.chosen == Some(0))
+        });
+        h.run_steps(4);
+        let rules = h.state().automation().rules().expect("draft");
+        assert!(!rules.dirty(), "showing the hot folder changes nothing");
+        assert!((rules.entries[0].config.timeout_minutes - 0.05).abs() < 1e-9);
     }
 
     #[test]

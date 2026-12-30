@@ -697,8 +697,17 @@ error_dir = "/hot/a/error"
         rules.chosen = Some(1);
         rules.edit(now).unwrap().input_dir = "/hot/b/new".into();
         rules.add(now);
+        // Findings of the draft before the delete, such as an overlap with a.
+        rules.checked = Some(("before".to_owned(), vec![Finding::new("E_HF_CYCLE")]));
+        rules.changed_at = None;
         link.delete_hotfolder(&ctx, "a");
         let events = frames(&mut link, &ctx, now, true, |l| !l.rules().unwrap().saving);
+        let rules = link.rules().unwrap();
+        assert!(rules.findings().is_empty(), "the old findings are gone");
+        assert!(
+            rules.changed_at.is_some(),
+            "the kept draft is checked again"
+        );
         assert!(
             events.contains(&Event::Saved(Some("a".to_owned()), Ok(()))),
             "{events:?}"
