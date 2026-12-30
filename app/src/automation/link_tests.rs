@@ -848,6 +848,37 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_check_of_a_text_before_the_save_shows_no_findings() {
+        let board = board();
+        let (_script, mut link, ctx, now) = drafted(&board);
+        let rules = link.rules_mut().unwrap();
+        rules.chosen = Some(0);
+        rules.edit(now).unwrap().input_dir = "/hot/a/mine".into();
+        // A check of an earlier text is on its way when the draft is saved.
+        let pending = link.check_ticket;
+        link.save_rules(&ctx);
+        frames(&mut link, &ctx, now, true, |l| {
+            l.rules().is_some_and(|r| !r.saving && !r.dirty())
+        });
+        let generation = link.live.as_ref().unwrap().generation;
+        link.sender
+            .send(Message::Answer(
+                generation,
+                Answer::Checked {
+                    ticket: pending,
+                    toml: "earlier".to_owned(),
+                    result: Ok(vec![Finding::new("E_HF_CYCLE")]),
+                },
+            ))
+            .unwrap();
+        frames(&mut link, &ctx, now, true, |_| true);
+        assert!(
+            link.rules().unwrap().findings().is_empty(),
+            "the earlier text's findings are not shown over the saved draft"
+        );
+    }
+
+    #[test]
     fn a_late_answer_to_an_earlier_file_test_is_dropped() {
         let board = board();
         let (_script, mut link, ctx, now) = drafted(&board);
