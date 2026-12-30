@@ -853,6 +853,8 @@ impl Link {
             return;
         }
         Rules::discard(&mut self.rules);
+        // A check still on its way is about the thrown-away draft: its answer is dropped.
+        self.check_ticket += 1;
         self.ask(ctx, Ask::Config);
     }
 
