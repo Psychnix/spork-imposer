@@ -150,6 +150,17 @@ impl Rules {
     /// Keeps the draft after a conflict: it is saved over the newer file next time.
     pub fn keep(&mut self, now: Instant) {
         if let Some(newer) = self.newer.take() {
+            // Origins are places in the file: find each saved hot folder again by its name in
+            // the newer file, which may have moved, added or removed hot folders.
+            let old = Self::read(self.base.clone());
+            let new = Self::read(newer.clone());
+            for entry in &mut self.entries {
+                let name = entry
+                    .origin
+                    .and_then(|o| old.as_ref()?.entries.get(o))
+                    .map(|e| e.config.name.clone());
+                entry.origin = name.and_then(|n| new.as_ref()?.position(&n));
+            }
             self.base = newer;
         }
         self.conflict = false;

@@ -304,3 +304,28 @@ fn the_chosen_entry_keeps_its_saved_name_for_the_service() {
         "a new entry is not known yet"
     );
 }
+
+#[test]
+fn keeping_the_draft_finds_the_saved_hot_folders_again_in_the_newer_file() {
+    let booklet = "\n[[hotfolder]]\nname = \"booklet\"\ninput_dir = \"/b/in\"\ntemplate = \"t\"\n\
+         output_dir = \"/b/out\"\ndone = \"delete\"\nerror_dir = \"/b/error\"\n";
+    let mut slot = Rules::read(base(&format!("{TEXT}{booklet}"), "h1"));
+    let now = Instant::now();
+    let rules = slot.as_mut().expect("readable");
+    rules.chosen = Some(0);
+    rules.edit(now).expect("chosen").input_dir = PathBuf::from("/f/mine");
+    // Elsewhere the order of the two hot folders changed.
+    let (head, flyer) = TEXT.split_at(TEXT.find("# Flyers.").expect("flyer table"));
+    let swapped = format!("{head}{}\n{flyer}", booklet.trim_start());
+    Rules::adopt(&mut slot, base(&swapped, "h2"));
+    let rules = slot.as_mut().expect("kept");
+    rules.keep(now);
+    let origins: Vec<_> = rules.entries.iter().map(|e| e.origin).collect();
+    assert_eq!(
+        origins,
+        [Some(1), Some(0)],
+        "flyer is second in the newer file"
+    );
+    assert_eq!(rules.saved_position("booklet"), Some(1));
+    assert_eq!(rules.saved_position("flyer"), Some(0));
+}
