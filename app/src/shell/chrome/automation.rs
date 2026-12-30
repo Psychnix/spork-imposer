@@ -173,13 +173,24 @@ impl Shell {
         match op {
             RulesOp::Choose(name) => {
                 if let Some(rules) = link.rules_mut() {
-                    rules.chosen = rules.saved_position(&name);
+                    let at = rules.saved_position(&name);
+                    rules.choose(at);
                 }
                 self.show_automation(ctx, PanelId::RuleEditor);
             }
             RulesOp::Pick(at) => {
                 if let Some(rules) = link.rules_mut() {
-                    rules.chosen = (at < rules.entries.len()).then_some(at);
+                    rules.choose(Some(at));
+                }
+            }
+            RulesOp::ServicePage => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.service_page = true;
+                }
+            }
+            RulesOp::ReplaceService(service) => {
+                if let Some(rules) = link.rules_mut() {
+                    rules.replace_service(*service, now);
                 }
             }
             RulesOp::New => {
@@ -222,6 +233,16 @@ impl Shell {
             }
             RulesOp::PickTest => self.pick_for_rules(ctx, Purpose::TestFile),
             RulesOp::PickDir(dir) => self.pick_for_rules(ctx, Purpose::RuleDir(dir)),
+            RulesOp::Cli(form) => link.cli = *form,
+            RulesOp::PickCliInput => self.pick_for_rules(ctx, Purpose::CliInput),
+            RulesOp::PickCliOutput => self.pick_for_rules(ctx, Purpose::CliOutput),
+            RulesOp::CopyCli => {
+                let empty = crate::panels::cli_generator::placeholders(&self.texts);
+                let text = self.automation.link.cli.command(empty.get(), cfg!(windows));
+                ctx.copy_text(text);
+                let text = self.texts.get("ui-cli-copied");
+                self.toasts.push(Kind::Success, text, None);
+            }
         }
     }
 
@@ -244,6 +265,7 @@ impl Shell {
         }
         let (kind, title) = match purpose {
             Purpose::TestFile => (FileKind::Program, "ui-rules-test-pick"),
+            Purpose::CliInput => (FileKind::Source, "ui-cli-gen-input-pick"),
             _ => (FileKind::Folder, "ui-rules-dir-pick"),
         };
         let ask = FileAsk {

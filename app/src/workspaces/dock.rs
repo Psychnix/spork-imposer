@@ -193,11 +193,16 @@ pub fn first_panel_of(workspace: &Workspace, zone: Zone) -> Option<PanelId> {
         .map(|leaf| leaf.panel)
 }
 
-/// Shows a panel: when it is a tab, makes it the active one and gives its group the focus; when
-/// it is in a window of its own, does nothing; else adds it as a tab to the first group on its
-/// side of the main surface (a new dock if there is none). Returns where it ended up.
+/// Shows a panel: when it is a tab, makes it the active one, unfolds its group and gives that
+/// group the focus; when it is in a window of its own, does nothing; else adds it as a tab to
+/// the first group on its side of the main surface (a new dock if there is none).
 pub fn open(workspace: &mut Workspace, panel: PanelId) {
     if let Some(path) = workspace.dock.find_tab(&panel) {
+        // A folded group unfolds: the panel is asked for to be seen.
+        let node = &mut workspace.dock[path.surface][path.node];
+        if node.is_collapsed() {
+            node.set_collapsed(false);
+        }
         let _ = workspace.dock.set_active_tab(path);
         workspace
             .dock
@@ -746,6 +751,7 @@ pub fn body(
         PanelId::Queue => panels::queue::show(ui, env, out),
         PanelId::RuleEditor => panels::rule_editor::show(ui, env, out),
         PanelId::Log => panels::log::show(ui, env, out),
+        PanelId::CliGenerator => panels::cli_generator::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }
@@ -1065,6 +1071,25 @@ mod tests {
 
     fn impose() -> Workspace {
         defaults::workspace("impose").unwrap()
+    }
+
+    #[test]
+    fn opening_a_panel_of_a_folded_group_unfolds_it() {
+        let mut w = defaults::workspace("automation").unwrap();
+        let folded = |w: &Workspace| {
+            let tree = w.dock.main_surface();
+            let (node, _) = tree.find_tab(&PanelId::CliGenerator).unwrap();
+            tree[node].is_collapsed()
+        };
+        assert!(folded(&w), "the generator starts folded");
+        open(&mut w, PanelId::CliGenerator);
+        assert!(!folded(&w));
+        let count = w
+            .open_panels()
+            .iter()
+            .filter(|p| **p == PanelId::CliGenerator)
+            .count();
+        assert_eq!(count, 1, "no second tab");
     }
 
     fn zone(workspace: &Workspace, panel: PanelId) -> Zone {

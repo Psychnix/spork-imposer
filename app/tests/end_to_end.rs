@@ -87,7 +87,9 @@ impl Picker for Answers {
             | Purpose::SaveBackup
             | Purpose::OpenBackup
             | Purpose::TestFile
-            | Purpose::RuleDir(_) => None,
+            | Purpose::RuleDir(_)
+            | Purpose::CliInput
+            | Purpose::CliOutput => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

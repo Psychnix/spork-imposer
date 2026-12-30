@@ -2,24 +2,25 @@
 
 //! The panel Regel-Editor (`docs/specs/hotfolder.md` 12.2): a form over the fields of the
 //! chosen `[[hotfolder]]` in the groups General, Input, Template, File names, Output and
-//! Limits. Every change is checked against the whole draft after 300 ms (`validate_config`);
+//! Limits, variable data, post actions and error actions, and the page "Dienst" with the values
+//! of `[service]`. Every change is checked against the whole draft after 300 ms (`validate_config`);
 //! the findings stand under their field and in a list on top. "Datei testen" asks the service
 //! how the hot folder would take a file; "Speichern" writes the draft over the file it was read
 //! from and offers "Neu laden" or "Entwurf behalten" when that file changed meanwhile.
-//!
-//! Post actions, error actions and variable data are listed here and edited in M12e3b.
+
+mod forms;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use egui::{Id, RichText, Ui};
-use spork_automation::config::{Action, Done, HotfolderConfig, Mode};
+use spork_automation::config::{DataRule, Done, HotfolderConfig, Mode};
 use spork_automation::names::{self, Vars};
 use spork_automation::{Finding, Severity};
 use spork_model::library::ParamKind;
 
 use crate::automation::link::Kind;
-use crate::automation::rules::{Dir, Rules, RulesOp};
+use crate::automation::rules::{ActionList, Dir, Rules, RulesOp};
 use crate::design::tokens::{Tokens, space};
 use crate::panels::hotfolders::common;
 use crate::shell::chrome::{Env, Out};
@@ -91,6 +92,16 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             findings(ui, texts, t, rules.findings());
+            if rules.service_page {
+                let mut service = rules.service.clone();
+                ui.add_enabled_ui(!rules.saving, |ui| {
+                    forms::service(ui, env, &mut service, out);
+                });
+                if service != rules.service {
+                    out.push(Out::Rules(RulesOp::ReplaceService(Box::new(service))));
+                }
+                return;
+            }
             let Some(at) = rules.chosen.filter(|&at| at < rules.entries.len()) else {
                 common::note(ui, t, &texts.get("ui-rules-choose"));
                 return;
@@ -121,20 +132,34 @@ fn head(ui: &mut Ui, env: &Env<'_>, rules: &Rules, out: &mut Vec<Out>) {
                 entry.config.name.clone()
             }
         };
-        let shown = rules
-            .chosen
-            .and_then(|at| rules.entries.get(at))
-            .map_or_else(|| texts.get("ui-rules-none-chosen"), label);
+        let shown = if rules.service_page {
+            texts.get("ui-rules-service-page")
+        } else {
+            rules
+                .chosen
+                .and_then(|at| rules.entries.get(at))
+                .map_or_else(|| texts.get("ui-rules-none-chosen"), label)
+        };
         egui::ComboBox::from_id_salt("rule-editor-chosen")
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for (at, entry) in rules.entries.iter().enumerate() {
                     if ui
-                        .selectable_label(rules.chosen == Some(at), label(entry))
+                        .selectable_label(
+                            !rules.service_page && rules.chosen == Some(at),
+                            label(entry),
+                        )
                         .clicked()
                     {
                         out.push(Out::Rules(RulesOp::Pick(at)));
                     }
+                }
+                ui.separator();
+                if ui
+                    .selectable_label(rules.service_page, texts.get("ui-rules-service-page"))
+                    .clicked()
+                {
+                    out.push(Out::Rules(RulesOp::ServicePage));
                 }
             });
         if ui
@@ -339,7 +364,14 @@ fn form(
     });
 
     group(ui, "ui-rules-group-template", &mut |ui| {
-        template_rows(ui, env, config, out);
+        template_rows(
+            ui,
+            env,
+            "rule-editor",
+            &mut config.template,
+            &mut config.params,
+            out,
+        );
         finds(ui, "template");
         finds(ui, "params");
         text_row(ui, texts, "ui-rules-profile", &mut config.profile);
@@ -442,23 +474,48 @@ fn form(
         finds(ui, "memory_mb");
     });
 
-    group(ui, "ui-rules-group-actions", &mut |ui| {
-        actions_list(ui, texts, t, "ui-rules-post-actions", &config.post_actions);
-        finds(ui, "post_actions");
-        actions_list(ui, texts, t, "ui-rules-on-error", &config.on_error);
-        finds(ui, "on_error");
-        let data = config.data.as_ref().map_or_else(
-            || texts.get("ui-rules-data-none"),
-            |d| texts.fmt("ui-rules-data", &[("pattern", &d.pattern)]),
-        );
-        ui.label(RichText::new(data).color(t.text_secondary));
+    group(ui, "ui-rules-group-data", &mut |ui| {
+        data_rows(ui, texts, t, config, &local.sample);
         finds(ui, "data");
-        ui.label(
-            RichText::new(texts.get("ui-rules-actions-later"))
-                .small()
-                .color(t.text_secondary),
-        );
     });
+
+    group(ui, "ui-rules-group-actions", &mut |ui| {
+        forms::actions(ui, env, rules, ActionList::Post, config, out);
+        ui.add_space(space::S2);
+        forms::actions(ui, env, rules, ActionList::Error, config, out);
+    });
+}
+
+/// Variable data: on or off, the file name of the data source and what it is for the sample.
+fn data_rows(ui: &mut Ui, texts: &Texts, t: &Tokens, config: &mut HotfolderConfig, sample: &str) {
+    let mut on = config.data.is_some();
+    if ui
+        .checkbox(&mut on, texts.get("ui-rules-data-on"))
+        .changed()
+    {
+        config.data = on.then(|| DataRule {
+            pattern: "{name}.csv".to_owned(),
+        });
+    }
+    let Some(data) = config.data.as_mut() else {
+        return;
+    };
+    text_row(ui, texts, "ui-rules-data-pattern", &mut data.pattern);
+    let vars = sample_vars(config, sample);
+    let Some(data) = config.data.as_ref() else {
+        return;
+    };
+    let (text, colour) = match names::expand_data_pattern(&data.pattern, &vars) {
+        Ok(name) => (
+            texts.fmt(
+                "ui-rules-data-preview",
+                &[("sample", sample), ("name", &name)],
+            ),
+            t.text_secondary,
+        ),
+        Err(finding) => (common::finding_line(texts, &finding), t.danger),
+    };
+    ui.label(RichText::new(text).small().color(colour));
 }
 
 /// A labelled single-line text field; `true` when it changed.
@@ -583,56 +640,57 @@ fn done_row(ui: &mut Ui, texts: &Texts, done: &mut Done, out: &mut Vec<Out>) {
 
 /// The template from the library of the session, its parameters as fields by their kind, and
 /// parameters that the template does not know.
-fn template_rows(ui: &mut Ui, env: &Env<'_>, config: &mut HotfolderConfig, out: &mut Vec<Out>) {
+pub(crate) fn template_rows(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    salt: &str,
+    template: &mut String,
+    params: &mut BTreeMap<String, String>,
+    out: &mut Vec<Out>,
+) {
     let texts = env.texts;
     let t = env.t;
     let templates = env.state.templates.as_deref();
     if templates.is_none() {
         out.push(Out::LoadTemplates);
     }
-    let known = templates.and_then(|list| {
-        list.iter()
-            .find(|info| info.id.to_string() == config.template)
-    });
+    let known =
+        templates.and_then(|list| list.iter().find(|info| info.id.to_string() == *template));
     ui.horizontal(|ui| {
         let label = ui.label(texts.get("ui-rules-template"));
         let shown = known.map_or_else(
             || {
-                if config.template.is_empty() {
+                if template.is_empty() {
                     texts.get("ui-rules-template-none")
                 } else {
-                    config.template.clone()
+                    template.clone()
                 }
             },
             |info| info.name.clone(),
         );
-        egui::ComboBox::from_id_salt("rule-editor-template")
+        egui::ComboBox::from_id_salt((salt, "template"))
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for info in templates.unwrap_or_default() {
                     let id = info.id.to_string();
                     if ui
-                        .selectable_label(config.template == id, &info.name)
+                        .selectable_label(*template == id, &info.name)
                         .on_hover_text(&id)
                         .clicked()
                     {
-                        config.template = id;
+                        *template = id;
                     }
                 }
             })
             .response
             .labelled_by(label.id);
     });
-    text_row(ui, texts, "ui-rules-template-id", &mut config.template);
+    text_row(ui, texts, "ui-rules-template-id", template);
     let parameters = known
         .map(|info| info.parameters.as_slice())
         .unwrap_or_default();
     for parameter in parameters {
-        let mut value = config
-            .params
-            .get(&parameter.name)
-            .cloned()
-            .unwrap_or_default();
+        let mut value = params.get(&parameter.name).cloned().unwrap_or_default();
         let default = display(&parameter.default);
         let changed = ui
             .horizontal(|ui| {
@@ -657,7 +715,7 @@ fn template_rows(ui: &mut Ui, env: &Env<'_>, config: &mut HotfolderConfig, out: 
                         } else {
                             value.clone()
                         };
-                        egui::ComboBox::from_id_salt(("rule-editor-param", &parameter.name))
+                        egui::ComboBox::from_id_salt((salt, "param", &parameter.name))
                             .selected_text(shown)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
@@ -689,14 +747,13 @@ fn template_rows(ui: &mut Ui, env: &Env<'_>, config: &mut HotfolderConfig, out: 
             .inner;
         if changed {
             if value.is_empty() {
-                config.params.remove(&parameter.name);
+                params.remove(&parameter.name);
             } else {
-                config.params.insert(parameter.name.clone(), value);
+                params.insert(parameter.name.clone(), value);
             }
         }
     }
-    let unknown: Vec<String> = config
-        .params
+    let unknown: Vec<String> = params
         .keys()
         .filter(|name| !parameters.iter().any(|p| &p.name == *name))
         .cloned()
@@ -705,12 +762,12 @@ fn template_rows(ui: &mut Ui, env: &Env<'_>, config: &mut HotfolderConfig, out: 
         ui.horizontal(|ui| {
             ui.label(RichText::new(&name).color(t.warning))
                 .on_hover_text(texts.get("ui-rules-param-unknown"));
-            let mut value = config.params.get(&name).cloned().unwrap_or_default();
+            let mut value = params.get(&name).cloned().unwrap_or_default();
             if ui.text_edit_singleline(&mut value).changed() {
-                config.params.insert(name.clone(), value);
+                params.insert(name.clone(), value);
             }
             if ui.button(texts.get("ui-rules-param-remove")).clicked() {
-                config.params.remove(&name);
+                params.remove(&name);
             }
         });
     }
@@ -736,6 +793,11 @@ fn pairs(values: &BTreeMap<String, String>) -> String {
 
 /// The output name for the sample name, as far as the hot folder fills it in.
 fn pattern_preview(config: &HotfolderConfig, sample: &str) -> Result<String, Finding> {
+    names::expand_pattern(&config.output_pattern, &sample_vars(config, sample))
+}
+
+/// The variables of spec 6.3 for the sample name, as far as the hot folder fills them in.
+fn sample_vars(config: &HotfolderConfig, sample: &str) -> Vars {
     let path = std::path::Path::new(sample);
     let mut params = config.params.clone();
     if !config.filename_vars.is_empty()
@@ -743,7 +805,7 @@ fn pattern_preview(config: &HotfolderConfig, sample: &str) -> Result<String, Fin
     {
         params.extend(found);
     }
-    let vars = Vars {
+    Vars {
         name: path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -757,32 +819,6 @@ fn pattern_preview(config: &HotfolderConfig, sample: &str) -> Result<String, Fin
         now: jiff::Timestamp::now().as_second(),
         params,
         ..Vars::default()
-    };
-    names::expand_pattern(&config.output_pattern, &vars)
-}
-
-/// A list of post or error actions, one line each.
-fn actions_list(ui: &mut Ui, texts: &Texts, t: &Tokens, key: &str, actions: &[Action]) {
-    let count = actions.len().to_string();
-    ui.label(texts.fmt(key, &[("count", &count)]));
-    for action in actions {
-        let line = match action {
-            Action::Copy { to, .. } => {
-                texts.fmt("ui-rules-action-copy", &[("to", &to.display().to_string())])
-            }
-            Action::Move { to } => {
-                texts.fmt("ui-rules-action-move", &[("to", &to.display().to_string())])
-            }
-            Action::Run { program, .. } => texts.fmt(
-                "ui-rules-action-run",
-                &[("program", &program.display().to_string())],
-            ),
-            Action::Webhook { url, .. } => texts.fmt("ui-rules-action-webhook", &[("url", url)]),
-            Action::Chain { hotfolder } => {
-                texts.fmt("ui-rules-action-chain", &[("hotfolder", hotfolder)])
-            }
-        };
-        ui.label(RichText::new(format!("• {line}")).color(t.text_secondary));
     }
 }
 
