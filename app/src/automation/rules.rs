@@ -252,6 +252,14 @@ impl Rules {
             .map(|e| e.config.name.as_str())
     }
 
+    /// The saved name of the chosen entry: the service knows its hot folders by the
+    /// names in the file, also while the draft renames one. `None` for a new entry.
+    pub fn chosen_saved_name(&self) -> Option<String> {
+        let origin = self.entries.get(self.chosen?)?.origin?;
+        let saved = Self::read(self.base.clone())?;
+        saved.entries.get(origin).map(|e| e.config.name.clone())
+    }
+
     /// The place of the hot folder with this name.
     #[must_use]
     pub fn position(&self, name: &str) -> Option<usize> {

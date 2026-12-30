@@ -16,7 +16,7 @@ use egui::Context;
 use super::{Out, Shell};
 use crate::automation::control::{self, Op, Outcome};
 use crate::automation::link::{Event, Link, Mode, Refusal};
-use crate::automation::rules::RulesOp;
+use crate::automation::rules::{Rules, RulesOp};
 use crate::commands::invocation::Invocation;
 use crate::commands::keymap::Os;
 use crate::panels::PanelId;
@@ -228,10 +228,7 @@ impl Shell {
     /// Tests a file with the hot folder chosen in the rule editor.
     pub(super) fn test_rule_file(&mut self, ctx: &Context, path: PathBuf) {
         let link = &mut self.automation.link;
-        let Some(name) = link
-            .rules()
-            .and_then(|r| r.chosen_name().map(str::to_owned))
-        else {
+        let Some(name) = link.rules().and_then(Rules::chosen_saved_name) else {
             return;
         };
         if let Some(rules) = link.rules_mut() {

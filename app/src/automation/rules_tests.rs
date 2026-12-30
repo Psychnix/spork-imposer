@@ -288,3 +288,19 @@ fn the_list_finds_a_saved_hot_folder_by_its_place_in_the_file_even_when_renamed(
     assert_eq!(rules.saved_position("booklet"), Some(1));
     assert_eq!(rules.saved_position("poster"), None, "not a saved name");
 }
+
+#[test]
+fn the_chosen_entry_keeps_its_saved_name_for_the_service() {
+    let mut rules = Rules::read(base(TEXT, "h1")).expect("readable");
+    let now = Instant::now();
+    rules.chosen = Some(0);
+    rules.edit(now).expect("chosen").name = "poster".to_owned();
+    assert_eq!(rules.chosen_saved_name().as_deref(), Some("flyer"));
+    let new = rules.add(now).expect("added");
+    rules.chosen = Some(new);
+    assert_eq!(
+        rules.chosen_saved_name(),
+        None,
+        "a new entry is not known yet"
+    );
+}

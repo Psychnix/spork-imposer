@@ -796,6 +796,8 @@ fn test(ui: &mut Ui, texts: &Texts, t: &Tokens, rules: &Rules, out: &mut Vec<Out
             out.push(Out::Rules(RulesOp::PickTest));
         }
         let mut path = rules.test_path.clone();
+        // Only a saved hot folder can be asked: the service knows no other.
+        let saved = rules.chosen_saved_name().is_some();
         let edit = ui.add(
             egui::TextEdit::singleline(&mut path)
                 .hint_text(texts.get("ui-rules-test-hint"))
@@ -804,19 +806,16 @@ fn test(ui: &mut Ui, texts: &Texts, t: &Tokens, rules: &Rules, out: &mut Vec<Out
         if edit.changed() {
             out.push(Out::Rules(RulesOp::TestPath(path.clone())));
         }
+        let runnable = saved && !path.trim().is_empty();
         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if ui
-            .add_enabled(
-                !path.trim().is_empty(),
-                egui::Button::new(texts.get("ui-rules-test-run")),
-            )
+            .add_enabled(runnable, egui::Button::new(texts.get("ui-rules-test-run")))
             .clicked()
-            || (enter && !path.trim().is_empty())
+            || (enter && runnable)
         {
             out.push(Out::Rules(RulesOp::Test));
         }
     });
-    let chosen = rules.chosen_name();
     if rules.dirty() {
         ui.label(
             RichText::new(texts.get("ui-rules-test-saved-only"))
@@ -824,10 +823,11 @@ fn test(ui: &mut Ui, texts: &Texts, t: &Tokens, rules: &Rules, out: &mut Vec<Out
                 .color(t.text_secondary),
         );
     }
+    // The answer belongs to the saved hot folder the chosen entry came from.
     let Some((hotfolder, result)) = rules
         .test
         .as_ref()
-        .filter(|(h, _)| Some(h.as_str()) == chosen)
+        .filter(|(h, _)| rules.chosen_saved_name().as_deref() == Some(h.as_str()))
     else {
         return;
     };
