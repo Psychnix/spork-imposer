@@ -199,11 +199,18 @@ impl Display {
         let Some((status, address)) = &self.status else {
             return;
         };
-        let text = std::fs::read_to_string(&status.config_path).ok();
+        // Older services report no state folder: then read their configuration.
+        let text = status
+            .state_dir
+            .is_none()
+            .then(|| std::fs::read_to_string(&status.config_path).ok())
+            .flatten();
         let service = *address == Address::service();
-        let Some(folder) =
-            places::log_folder(text.as_deref(), default_state_dir(service).as_deref())
-        else {
+        let Some(folder) = places::log_folder(
+            status.state_dir.as_deref(),
+            text.as_deref(),
+            default_state_dir(service).as_deref(),
+        ) else {
             return;
         };
         let (program, folder) = places::folder_opener(&folder);
@@ -308,6 +315,10 @@ fn open_app() {
 }
 
 /// The language of the user where the locale variables do not tell it.
+#[cfg_attr(
+    windows,
+    allow(unsafe_code, reason = "GetUserDefaultUILanguage has no preconditions")
+)]
 fn system_language() -> Option<spork_i18n::Lang> {
     #[cfg(windows)]
     {

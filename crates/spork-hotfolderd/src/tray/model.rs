@@ -260,6 +260,7 @@ mod tests {
             owner: None,
             config_path: "/h/hotfolders.toml".to_owned(),
             config_hash: String::new(),
+            state_dir: None,
             hotfolders,
         }
     }

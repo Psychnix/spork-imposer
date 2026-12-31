@@ -241,7 +241,7 @@ Zugriff auf Socket und Pipe: nur das Dienstkonto und die Gruppe `spork-imposer` 
 - Methoden:
 | Methode | Antwort | Zweck |
 |---|---|---|
-| `status` | `{ owner, config_path, config_hash, hotfolders: [{ name, enabled, state, waiting, running, done_24h, errors_24h, last_error? }] }` | Übersicht; `state` = `watching`, `paused`, `polling`, `error` (Ordner nicht erreichbar); ein abgeschalteter Hotfolder (`enabled = false`) steht als `paused` |
+| `status` | `{ owner, config_path, config_hash, state_dir, hotfolders: [{ name, enabled, state, waiting, running, done_24h, errors_24h, last_error? }] }` | Übersicht; `config_path` und `state_dir` absolut, wie der Dienst sie aufgelöst hat; `state` = `watching`, `paused`, `polling`, `error` (Ordner nicht erreichbar); ein abgeschalteter Hotfolder (`enabled = false`) steht als `paused` |
 | `list_jobs { hotfolder?, states?, since?, before_seq?, limit }` | `{ jobs: [Eintrag mit `hotfolder`], more }` | Warteschlange und Protokoll: je Auftrag seine letzte Journalzeile, neueste zuerst (nach `at`, dann `seq`), `limit` Standard 100, höchstens 500; `before_seq` zählt je Hotfolder und braucht `hotfolder` |
 | `get_job { hotfolder, job }` | Eintrag mit allen Journalzeilen und dem Protokolltext | Details |
 | `pause { hotfolder }` / `resume { hotfolder }` | `{}` | Beobachten anhalten (laufende Aufträge laufen zu Ende) |

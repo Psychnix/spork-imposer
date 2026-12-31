@@ -164,6 +164,12 @@ fn status_jobs_and_notifications_follow_a_job() {
     });
     let status = service.status().expect("status");
     assert_eq!(status.config_hash.len(), 64);
+    // Absolute paths, so the tray in another working folder finds the logs.
+    assert!(Path::new(&status.config_path).is_absolute());
+    assert_eq!(
+        status.state_dir.as_deref().map(PathBuf::from),
+        Some(std::path::absolute(site.state()).expect("absolute"))
+    );
     assert!(status.owner.is_some_and(|o| o.contains("spork-hotfolderd")));
     let a = &status.hotfolders[0];
     assert!(matches!(

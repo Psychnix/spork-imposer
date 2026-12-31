@@ -85,6 +85,7 @@ pub fn status(folders: &[HotfolderInfo]) -> Status {
         owner: None,
         config_path: "hotfolders.toml".to_owned(),
         config_hash: String::new(),
+        state_dir: None,
         hotfolders: folders.to_vec(),
     }
 }

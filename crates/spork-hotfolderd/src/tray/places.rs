@@ -7,10 +7,18 @@ use std::path::{Path, PathBuf};
 
 use spork_automation::config;
 
-/// The log folder of a service whose configuration has `config_text`: `logs` in its state
-/// folder, or in `default_state` when the configuration names none or cannot be read.
+/// The log folder of a service: `logs` in the state folder it reports (`reported`, absolute),
+/// else, for a service that reports none, in the one its configuration `config_text` names or
+/// `default_state`.
 #[must_use]
-pub fn log_folder(config_text: Option<&str>, default_state: Option<&Path>) -> Option<PathBuf> {
+pub fn log_folder(
+    reported: Option<&str>,
+    config_text: Option<&str>,
+    default_state: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = reported.filter(|d| !d.is_empty()) {
+        return Some(Path::new(dir).join("logs"));
+    }
     let named = config_text
         .and_then(|text| config::parse(text).ok())
         .map(|c| c.service.state_dir)
@@ -69,21 +77,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_log_folder_lies_in_the_state_folder_of_the_configuration() {
-        let text = "schema_version = 1\n[service]\nstate_dir = \"/srv/spork/state\"\n";
+    fn the_log_folder_is_the_one_in_the_state_folder_the_service_reports() {
+        // The service resolved a relative `state_dir` in its own working folder; the tray
+        // takes that, not its own reading of the configuration.
+        let text = "schema_version = 1\n[service]\nstate_dir = \"state\"\n";
         assert_eq!(
-            log_folder(Some(text), Some(Path::new("/home/a/state"))),
+            log_folder(
+                Some("/srv/spork/state"),
+                Some(text),
+                Some(Path::new("/home/a/state"))
+            ),
             Some(PathBuf::from("/srv/spork/state/logs"))
         );
         assert_eq!(
-            log_folder(Some(""), Some(Path::new("/home/a/state"))),
+            log_folder(Some("/srv/spork/state"), None, None),
+            Some(PathBuf::from("/srv/spork/state/logs"))
+        );
+    }
+
+    #[test]
+    fn the_log_folder_lies_in_the_state_folder_of_the_configuration() {
+        let text = "schema_version = 1\n[service]\nstate_dir = \"/srv/spork/state\"\n";
+        assert_eq!(
+            log_folder(None, Some(text), Some(Path::new("/home/a/state"))),
+            Some(PathBuf::from("/srv/spork/state/logs"))
+        );
+        assert_eq!(
+            log_folder(None, Some(""), Some(Path::new("/home/a/state"))),
             Some(PathBuf::from("/home/a/state/logs"))
         );
         assert_eq!(
-            log_folder(Some("not toml ["), Some(Path::new("/home/a/state"))),
+            log_folder(None, Some("not toml ["), Some(Path::new("/home/a/state"))),
             Some(PathBuf::from("/home/a/state/logs"))
         );
-        assert_eq!(log_folder(None, None), None);
+        assert_eq!(log_folder(None, None, None), None);
     }
 
     #[test]

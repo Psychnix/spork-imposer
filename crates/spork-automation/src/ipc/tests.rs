@@ -41,6 +41,7 @@ fn status() -> Status {
         owner: Some("spork-test 1".to_owned()),
         config_path: "/x/hotfolders.toml".to_owned(),
         config_hash: "abc".to_owned(),
+        state_dir: None,
         hotfolders: vec![HotfolderInfo {
             name: "a".to_owned(),
             enabled: true,
