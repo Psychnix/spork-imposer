@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use spork_automation::Finding;
-use spork_automation::config::{self, Done, Edited, HotfolderConfig, write_hotfolders};
+use spork_automation::config::{
+    self, Action, Done, Edited, HotfolderConfig, ServiceConfig, write_hotfolders, write_service,
+};
 use spork_automation::control::{ConfigText, FileTest};
 
 /// How long the editor waits after a change before it checks the draft (12.2: 300 ms).
@@ -31,6 +33,38 @@ pub enum Dir {
     Error,
     /// The folder of `done = { dir = … }`.
     Done,
+    /// The target folder of a `copy` or `move` action.
+    ActionTo(ActionList, usize),
+    /// `state_dir` of the service.
+    State,
+}
+
+/// A list of actions of a hot folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionList {
+    /// `post_actions`.
+    Post,
+    /// `on_error`.
+    Error,
+}
+
+impl ActionList {
+    /// The list in a hot folder.
+    pub fn of(self, config: &mut HotfolderConfig) -> &mut Vec<Action> {
+        match self {
+            Self::Post => &mut config.post_actions,
+            Self::Error => &mut config.on_error,
+        }
+    }
+
+    /// The name of the list in the file and in the findings.
+    #[must_use]
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::Post => "post_actions",
+            Self::Error => "on_error",
+        }
+    }
 }
 
 /// What the rule editor and the hot folder list ask the shell for.
@@ -40,6 +74,10 @@ pub enum RulesOp {
     Choose(String),
     /// Show the draft entry at this place in the editor (from the editor's own chooser).
     Pick(usize),
+    /// Show the page "Dienst" with the `[service]` values.
+    ServicePage,
+    /// The edited `[service]` values.
+    ReplaceService(Box<ServiceConfig>),
     /// A new hot folder with the defaults ("Neu").
     New,
     /// A copy of the saved hot folder of this name ("Duplizieren", from the list).
@@ -62,6 +100,14 @@ pub enum RulesOp {
     PickTest,
     /// Choose a folder of the chosen hot folder in the system dialog.
     PickDir(Dir),
+    /// The edited form of the command line generator.
+    Cli(Box<crate::automation::cli::CliForm>),
+    /// Add an input file of the command line generator from the system dialog.
+    PickCliInput,
+    /// Choose the output folder of the command line generator in the system dialog.
+    PickCliOutput,
+    /// Put the call of the command line generator on the clipboard.
+    CopyCli,
 }
 
 /// The draft of the rule editor.
@@ -73,6 +119,10 @@ pub struct Rules {
     pub entries: Vec<Edited>,
     /// The hot folder shown in the editor.
     pub chosen: Option<usize>,
+    /// The `[service]` values as they are being edited.
+    pub service: ServiceConfig,
+    /// The editor shows the page "Dienst" instead of a hot folder.
+    pub service_page: bool,
     /// The findings of the last check, with the text they belong to.
     pub checked: Option<(String, Vec<Finding>)>,
     /// When the draft was changed last and not checked since.
@@ -96,8 +146,9 @@ impl Rules {
     /// The draft of a configuration; `None` if its text cannot be read.
     #[must_use]
     pub fn read(base: ConfigText) -> Option<Self> {
-        let entries = config::parse(&base.toml)
-            .ok()?
+        let parsed = config::parse(&base.toml).ok()?;
+        let service = parsed.service;
+        let entries = parsed
             .hotfolders
             .into_iter()
             .enumerate()
@@ -110,6 +161,8 @@ impl Rules {
             base,
             entries,
             chosen: None,
+            service,
+            service_page: false,
             checked: None,
             changed_at: None,
             newer: None,
@@ -134,6 +187,7 @@ impl Rules {
         let chosen = slot
             .as_ref()
             .and_then(|r| r.chosen_name().map(str::to_owned));
+        let service_page = slot.as_ref().is_some_and(|r| r.service_page);
         // A file test holds only while the settings it used read the same in the new file.
         let old = slot
             .as_ref()
@@ -150,6 +204,7 @@ impl Rules {
         *slot = Self::read(base);
         if let Some(rules) = slot.as_mut() {
             rules.chosen = chosen.and_then(|name| rules.position(&name));
+            rules.service_page = service_page;
             rules.test = test;
             rules.test_path = test_path;
         }
@@ -189,9 +244,12 @@ impl Rules {
         let base = rules.newer.take().unwrap_or_else(|| rules.base.clone());
         // Saving and changes no longer hold the draft back.
         rules.saving = false;
-        rules.entries = Self::read(rules.base.clone())
-            .map(|r| r.entries)
-            .unwrap_or_default();
+        if let Some(saved) = Self::read(rules.base.clone()) {
+            rules.entries = saved.entries;
+            rules.service = saved.service;
+        } else {
+            rules.entries.clear();
+        }
         rules.changed_at = None;
         Self::adopt(slot, base);
     }
@@ -242,8 +300,10 @@ impl Rules {
                 .take()
                 .filter(|(name, _)| same_settings(&old, &toml, name));
             let test_path = std::mem::take(&mut self.test_path);
+            let service_page = self.service_page;
             *self = fresh;
             self.chosen = chosen.and_then(|name| self.position(&name));
+            self.service_page = service_page;
             self.test = test;
             self.test_path = test_path;
             self.checked = Some((toml, findings));
@@ -255,7 +315,8 @@ impl Rules {
     /// # Errors
     /// The finding of [`write_hotfolders`].
     pub fn text(&self) -> Result<String, Finding> {
-        write_hotfolders(&self.base.toml, &self.entries)
+        let text = write_hotfolders(&self.base.toml, &self.entries)?;
+        write_service(&text, &self.service)
     }
 
     /// Whether the draft differs from the configuration it started from.
@@ -317,8 +378,29 @@ impl Rules {
         }
     }
 
-    /// Sets a folder of the chosen hot folder.
+    /// Puts the edited `[service]` values into the draft, if they changed.
+    pub fn replace_service(&mut self, service: ServiceConfig, now: Instant) {
+        if self.saving || self.service == service {
+            return;
+        }
+        self.service = service;
+        self.changed(now);
+    }
+
+    /// Shows a hot folder of the draft in the editor (`None`: none).
+    pub fn choose(&mut self, at: Option<usize>) {
+        self.chosen = at.filter(|&at| at < self.entries.len());
+        self.service_page = false;
+    }
+
+    /// Sets a folder of the chosen hot folder, or of the service.
     pub fn set_dir(&mut self, dir: Dir, path: PathBuf, now: Instant) {
+        if dir == Dir::State {
+            let mut service = self.service.clone();
+            service.state_dir = path;
+            self.replace_service(service, now);
+            return;
+        }
         let Some(config) = self.edit(now) else {
             return;
         };
@@ -327,6 +409,14 @@ impl Rules {
             Dir::Output => config.output_dir = path,
             Dir::Error => config.error_dir = path,
             Dir::Done => config.done = Done::Dir(path),
+            Dir::ActionTo(list, at) => {
+                if let Some(Action::Copy { to, .. } | Action::Move { to }) =
+                    list.of(config).get_mut(at)
+                {
+                    *to = path;
+                }
+            }
+            Dir::State => {}
         }
     }
 
@@ -359,7 +449,7 @@ impl Rules {
         });
         self.changed(now);
         let at = self.entries.len() - 1;
-        self.chosen = Some(at);
+        self.choose(Some(at));
         Some(at)
     }
 
@@ -378,7 +468,7 @@ impl Rules {
             },
         );
         self.changed(now);
-        self.chosen = Some(at + 1);
+        self.choose(Some(at + 1));
         Some(at + 1)
     }
 

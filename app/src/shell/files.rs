@@ -93,6 +93,10 @@ pub enum Purpose {
     TestFile,
     /// A folder of the hot folder chosen in the rule editor.
     RuleDir(crate::automation::rules::Dir),
+    /// An input file of the command line generator.
+    CliInput,
+    /// The output folder of the command line generator.
+    CliOutput,
 }
 
 /// The kind of dialog.

@@ -573,23 +573,7 @@ fn part_requests(
 
 /// The command line that writes the output of this job (`automation.copy_cli`).
 fn cli_line(job: &str, dir: &str, windows: bool) -> String {
-    let quoted = |path: &str| {
-        if windows {
-            // A backslash before the closing quote would escape it (`C:\`): double them.
-            let trailing = path.len() - path.trim_end_matches('\\').len();
-            format!("\"{path}{}\"", "\\".repeat(trailing))
-        } else {
-            let mut out = String::from("\"");
-            for c in path.chars() {
-                if matches!(c, '"' | '\\' | '$' | '`') {
-                    out.push('\\');
-                }
-                out.push(c);
-            }
-            out.push('"');
-            out
-        }
-    };
+    let quoted = |path: &str| crate::automation::cli::quote(path, windows);
     format!("spork impose {} -o {}", quoted(job), quoted(dir))
 }
 

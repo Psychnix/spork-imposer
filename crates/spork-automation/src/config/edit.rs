@@ -8,7 +8,7 @@
 
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
-use super::{HotfolderConfig, parse, syntax};
+use super::{HotfolderConfig, ServiceConfig, parse, syntax};
 use crate::finding::Finding;
 
 /// One hot folder of an edited configuration.
@@ -65,6 +65,94 @@ pub fn write_hotfolders(text: &str, hotfolders: &[Edited]) -> Result<String, Fin
         return Err(syntax("the edited hot folders do not read back", 0, 0));
     }
     Ok(written)
+}
+
+/// The text with its `[service]` table holding `service`.
+///
+/// An unchanged service leaves the text as it is. Otherwise the table is written anew under
+/// its old comment: a key keeps its line (with its comment) while its value stays, and a key
+/// that was not in the file is written only when its value is not the default.
+///
+/// # Errors
+/// `E_HF_CONFIG_SYNTAX` if `text` cannot be read, or if the written text would not read back
+/// with the same service and hot folders.
+pub fn write_service(text: &str, service: &ServiceConfig) -> Result<String, Finding> {
+    let before = parse(text)?;
+    if before.service == *service {
+        return Ok(text.to_owned());
+    }
+    let mut document: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| syntax(e.message(), 0, 0))?;
+    let old = document.get("service").and_then(Item::as_table).cloned();
+    let fresh = plain_table(service)?;
+    let defaults = plain_table(&ServiceConfig::default())?;
+    let mut table = Table::new();
+    for (key, item) in &fresh {
+        let kept = old
+            .as_ref()
+            .and_then(|o| Some((o.key(key)?.clone(), o.get(key)?)));
+        match kept {
+            // The key keeps its comment above it and its spaces.
+            Some((name, kept)) if same_value(kept, item) => {
+                table.insert_formatted(&name, kept.clone());
+            }
+            Some((name, kept)) => {
+                // The new value keeps the comment after it.
+                let mut item = item.clone();
+                if let (Some(value), Some(was)) = (item.as_value_mut(), kept.as_value()) {
+                    *value.decor_mut() = was.decor().clone();
+                }
+                table.insert_formatted(&name, item);
+            }
+            None if defaults.get(key).is_some_and(|d| same_value(d, item)) => {}
+            None => {
+                table.insert(key, item.clone());
+            }
+        }
+    }
+    if let Some(old) = &old {
+        // The keys of the file keep their place, new ones follow.
+        let place = |key: &str| old.iter().position(|(k, _)| k == key).unwrap_or(usize::MAX);
+        table.sort_values_by(|a, _, b, _| place(a.get()).cmp(&place(b.get())));
+        *table.decor_mut() = old.decor().clone();
+        table.set_position(old.position());
+    } else {
+        // Before the first hot folder.
+        table.set_position(Some(-1));
+    }
+    if table.is_empty() {
+        document.remove("service");
+    } else {
+        document.insert("service", Item::Table(table));
+    }
+    let written = document.to_string();
+    let after = parse(&written)?;
+    if after.service != *service || after.hotfolders != before.hotfolders {
+        return Err(syntax("the edited service does not read back", 0, 0));
+    }
+    Ok(written)
+}
+
+/// A value as a table of the file, by its serde form.
+fn plain_table<T: serde::Serialize>(value: &T) -> Result<Table, Finding> {
+    let text = toml::to_string(value).map_err(|e| syntax(&e.to_string(), 0, 0))?;
+    let document: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| syntax(e.message(), 0, 0))?;
+    Ok(document.as_table().clone())
+}
+
+/// Whether two items hold the same value, whatever their spaces and comments.
+fn same_value(a: &Item, b: &Item) -> bool {
+    let bare = |item: &Item| {
+        let mut item = item.clone();
+        if let Some(value) = item.as_value_mut() {
+            value.decor_mut().clear();
+        }
+        item.to_string()
+    };
+    bare(a) == bare(b)
 }
 
 /// The keys of a hot folder in the order of spec 3.2.
@@ -163,6 +251,62 @@ error_dir = "/hot/booklet/error"
                 config,
             })
             .collect()
+    }
+
+    #[test]
+    fn an_unchanged_service_keeps_the_text() {
+        let service = parse(TEXT).expect("parse").service;
+        assert_eq!(write_service(TEXT, &service).expect("write"), TEXT);
+    }
+
+    #[test]
+    fn a_changed_service_keeps_its_comments_and_writes_only_what_differs() {
+        let mut service = parse(TEXT).expect("parse").service;
+        service.retention_days = 7;
+        service.poll_seconds = 2.5;
+        service.library_dirs = vec![PathBuf::from("/team/library")];
+        let written = write_service(TEXT, &service).expect("write");
+        assert!(
+            written.contains("retention_days = 7 # two weeks"),
+            "the changed key keeps its comment: {written}"
+        );
+        assert!(written.contains("poll_seconds = 2.5"), "{written}");
+        assert!(
+            written.contains("library_dirs = [\"/team/library\"]"),
+            "{written}"
+        );
+        // Defaults that were not in the file stay out of it.
+        assert!(!written.contains("state_dir"), "{written}");
+        assert!(!written.contains("language"), "{written}");
+        assert!(written.contains("# Flyers from the web shop."), "{written}");
+        let read = parse(&written).expect("read back");
+        assert_eq!(read.service, service);
+        assert_eq!(read.hotfolders, parse(TEXT).expect("parse").hotfolders);
+    }
+
+    #[test]
+    fn a_service_without_a_table_is_written_before_the_hot_folders() {
+        let text = TEXT.replace("[service]\nretention_days = 14 # two weeks\n\n", "");
+        let mut service = parse(&text).expect("parse").service;
+        service.retention_days = 7;
+        let written = write_service(&text, &service).expect("write");
+        let at = |needle: &str| written.find(needle).expect(needle);
+        assert!(at("[service]") < at("[[hotfolder]]"), "{written}");
+        assert!(written.contains("retention_days = 7"), "{written}");
+        assert_eq!(parse(&written).expect("read back").service, service);
+    }
+
+    #[test]
+    fn a_key_of_the_file_stays_written_also_at_its_default() {
+        let written = write_service(TEXT, &ServiceConfig::default()).expect("write");
+        assert!(
+            written.contains("[service]\nretention_days = 30 # two weeks\n"),
+            "{written}"
+        );
+        assert_eq!(
+            parse(&written).expect("read back").service,
+            ServiceConfig::default()
+        );
     }
 
     #[test]

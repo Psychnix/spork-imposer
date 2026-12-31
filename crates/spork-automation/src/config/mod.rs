@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub use edit::{Edited, write_hotfolders};
+pub use edit::{Edited, write_hotfolders, write_service};
 pub use environment::{
     Environment, RealEnvironment, TemplateInfo, TemplateParam, TemplateParamKind,
 };
@@ -351,12 +351,18 @@ fn default_max_file_mb() -> u64 {
     2048
 }
 
+/// The time limit of a `run` action without `timeout_seconds`.
+pub const RUN_TIMEOUT_SECONDS: u64 = 60;
+
+/// The time limit of a `webhook` action without `timeout_seconds`.
+pub const WEBHOOK_TIMEOUT_SECONDS: u64 = 10;
+
 fn run_timeout() -> u64 {
-    60
+    RUN_TIMEOUT_SECONDS
 }
 
 fn webhook_timeout() -> u64 {
-    10
+    WEBHOOK_TIMEOUT_SECONDS
 }
 
 /// A finite number above zero.

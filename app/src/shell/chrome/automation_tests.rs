@@ -477,6 +477,186 @@ error_dir = "/hot/flyer/error"
         assert!(!h.state().files.quit_confirmed, "the window stays");
     }
 
+    /// Opens the hot folder "flyer" in the rule editor from the list.
+    fn edit_flyer(h: &mut Harness<'static, Shell>) {
+        settle(h, |s| s.automation().rules().is_some());
+        h.get_by(|n| {
+            n.label().as_deref() == Some("flyer") && n.role() == egui::accesskit::Role::Button
+        })
+        .click();
+        h.run_steps(3);
+        h.key_press(egui::Key::Enter);
+        settle(h, |s| {
+            s.automation().rules().is_some_and(|r| r.chosen == Some(0))
+        });
+    }
+
+    #[test]
+    fn a_post_action_is_added_with_its_form_and_saved() {
+        let (board, _script, mut h) = opened();
+        edit_flyer(&mut h);
+        // The first "Add a step" belongs to the post actions, the second to the error actions.
+        h.query_all_by_label("Add a step")
+            .next()
+            .expect("post actions can be added")
+            .scroll_to_me();
+        h.run_steps(4);
+        h.query_all_by_label("Add a step")
+            .next()
+            .expect("post actions can be added")
+            .click();
+        h.run_steps(3);
+        h.get_by_label("Copy").click();
+        h.run_steps(3);
+        let field = || h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Target folder");
+        field().focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Target folder")
+            .type_text("/archive");
+        h.run_steps(3);
+        let rules = h.state().automation().rules().unwrap();
+        assert_eq!(
+            rules.entries[0].config.post_actions,
+            vec![spork_automation::config::Action::Copy {
+                to: PathBuf::from("/archive"),
+                subdir: None,
+            }]
+        );
+        assert!(rules.entries[0].config.on_error.is_empty());
+        h.get_by_label("Save").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c.starts_with("save_config"))
+        });
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| !r.dirty())
+        });
+        let saved = board.toml.lock().unwrap().clone();
+        assert!(
+            saved.contains(r#"post_actions = [{ copy = { to = "/archive" } }]"#),
+            "{saved}"
+        );
+    }
+
+    #[test]
+    fn variable_data_is_switched_on_with_a_pattern_and_its_preview() {
+        let (_board, _script, mut h) = opened();
+        edit_flyer(&mut h);
+        let label = "Variable data from a data source next to the input";
+        h.get_by_label(label).scroll_to_me();
+        h.run_steps(4);
+        h.get_by_label(label).click();
+        h.run_steps(3);
+        let data = h.state().automation().rules().unwrap().entries[0]
+            .config
+            .data
+            .clone();
+        assert_eq!(
+            data,
+            Some(spork_automation::config::DataRule {
+                pattern: "{name}.csv".to_owned()
+            })
+        );
+        h.get_by_label_contains("goes with the data source “flyer_A4_100.csv”");
+        h.get_by_label(label).click();
+        h.run_steps(3);
+        assert_eq!(
+            h.state().automation().rules().unwrap().entries[0]
+                .config
+                .data,
+            None
+        );
+    }
+
+    #[test]
+    fn the_service_page_edits_the_service_values_and_saves_them() {
+        let (board, _script, mut h) = opened();
+        edit_flyer(&mut h);
+        if let Some(rules) = h.state_mut().automation.link.rules_mut() {
+            rules.service_page = true;
+        }
+        h.run_steps(3);
+        h.get_by_label_contains("These values hold for all hot folders");
+        assert!(
+            h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Input folder")
+                .is_none(),
+            "the page shows no hot folder"
+        );
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Password file")
+            .focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Password file")
+            .type_text("/etc/spork/passwords.txt");
+        h.run_steps(3);
+        assert!(h.state().automation().rules().is_some_and(Rules::dirty));
+        h.get_by_label("Save").click();
+        settle(&mut h, |_| {
+            board.calls().iter().any(|c| c.starts_with("save_config"))
+        });
+        settle(&mut h, |s| {
+            s.automation().rules().is_some_and(|r| !r.dirty())
+        });
+        let saved = board.toml.lock().unwrap().clone();
+        assert!(
+            saved.contains("[service]\npassword_file = \"/etc/spork/passwords.txt\"\n"),
+            "{saved}"
+        );
+        assert!(saved.contains("name = \"flyer\""), "{saved}");
+    }
+
+    #[test]
+    fn the_cli_generator_builds_the_call_and_copies_it() {
+        let (_board, _script, mut h) = opened();
+        settle(&mut h, |s| s.automation().rules().is_some());
+        let ctx = h.ctx.clone();
+        h.state_mut().show_automation(&ctx, PanelId::CliGenerator);
+        h.run_steps(5);
+        // The text field of the call and its text both carry the value.
+        let call = |h: &Harness<'static, Shell>| {
+            h.query_all_by(|n| {
+                n.value()
+                    .is_some_and(|v| v.starts_with("spork impose --template"))
+            })
+            .next()
+            .and_then(|n| n.value())
+            .unwrap_or_default()
+        };
+        assert_eq!(
+            call(&h),
+            r#"spork impose --template "<template>" "<input.pdf>" -o "<output folder>""#
+        );
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Template ID")
+            .focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Template ID")
+            .type_text("template.flat-nup");
+        h.run_steps(3);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Output folder")
+            .focus();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Output folder")
+            .type_text("/out");
+        h.run_steps(3);
+        h.get_by_label("Output as JSON (--json)").scroll_to_me();
+        h.run_steps(4);
+        h.get_by_label("Output as JSON (--json)").click();
+        h.run_steps(3);
+        let expected =
+            r#"spork impose --template template.flat-nup "<input.pdf>" -o "/out" --json"#;
+        assert_eq!(call(&h), expected);
+        assert_eq!(h.state().automation.link.cli.output, "/out");
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Copy")
+            .last()
+            .expect("the generator copies")
+            .scroll_to_me();
+        h.run_steps(4);
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Copy")
+            .last()
+            .expect("the generator copies")
+            .click();
+        h.run_steps(3);
+        assert!(toasts(&h).contains(&"CLI command copied to the clipboard".to_owned()));
+    }
+
     #[test]
     fn a_field_shows_its_finding_after_the_check() {
         let (board, _script, mut h) = opened();

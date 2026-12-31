@@ -28,6 +28,7 @@ use spork_automation::control::{
 use spork_automation::ipc::Address;
 use spork_automation::runtime::FolderState;
 
+use super::cli::CliForm;
 use super::desk::{self, Act, Ask, Desk, Filter, FolderStats, Folders};
 use super::rules::Rules;
 
@@ -291,6 +292,8 @@ pub struct Link {
     check_ticket: u64,
     /// The number of the latest file test: an answer to an earlier one is dropped.
     test_ticket: u64,
+    /// What the command line generator is filled in with.
+    pub cli: CliForm,
 }
 
 impl std::fmt::Debug for Link {
@@ -336,6 +339,7 @@ impl Link {
             held: Vec::new(),
             wanted_job: None,
             rules: None,
+            cli: CliForm::default(),
             check_ticket: 0,
             test_ticket: 0,
         }

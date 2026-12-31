@@ -1118,6 +1118,14 @@ impl Shell {
                     rules.set_dir(dir, path, std::time::Instant::now());
                 }
             }
+            (Purpose::CliInput, Some(path)) => {
+                let cli = &mut self.automation.link.cli;
+                cli.inputs.retain(|i| !i.trim().is_empty());
+                cli.inputs.push(path.display().to_string());
+            }
+            (Purpose::CliOutput, Some(path)) => {
+                self.automation.link.cli.output = path.display().to_string();
+            }
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
@@ -1223,7 +1231,9 @@ impl Shell {
                 Purpose::RegistrationSheet(..)
                 | Purpose::TeamFolder
                 | Purpose::TestFile
-                | Purpose::RuleDir(_),
+                | Purpose::RuleDir(_)
+                | Purpose::CliInput
+                | Purpose::CliOutput,
                 None,
             ) => {}
             (Purpose::OpenAfterExport, Some(path)) => {

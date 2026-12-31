@@ -370,3 +370,99 @@ fn a_file_test_holds_only_while_a_newer_file_keeps_its_settings() {
     rules.keep(Instant::now());
     assert!(rules.test.is_none(), "the newer file has another template");
 }
+
+#[test]
+fn the_service_values_belong_to_the_draft() {
+    let mut rules = rules();
+    let now = Instant::now();
+    let mut service = rules.service.clone();
+    service.poll_seconds = 2.5;
+    rules.replace_service(service.clone(), now);
+    assert!(rules.dirty());
+    assert_eq!(rules.changed_at, Some(now), "the change is checked");
+    let text = rules.text().expect("text");
+    assert!(text.contains("[service]\npoll_seconds = 2.5\n"), "{text}");
+    assert!(text.contains("# Flyers."), "{text}");
+    assert_eq!(config::parse(&text).expect("read back").service, service);
+
+    rules.set_dir(Dir::State, PathBuf::from("/var/spork"), now);
+    assert_eq!(rules.service.state_dir, PathBuf::from("/var/spork"));
+
+    let mut slot = Some(rules);
+    Rules::discard(&mut slot);
+    let rules = slot.expect("draft");
+    assert!(!rules.dirty(), "discard drops the service changes as well");
+    assert_eq!(rules.service, ServiceConfig::default());
+}
+
+#[test]
+fn the_service_takes_no_changes_while_a_save_is_on_its_way() {
+    let mut rules = rules();
+    rules.saving = true;
+    let mut service = rules.service.clone();
+    service.retention_days = 3;
+    rules.replace_service(service, Instant::now());
+    rules.set_dir(Dir::State, PathBuf::from("/var/spork"), Instant::now());
+    assert_eq!(rules.service, ServiceConfig::default());
+}
+
+#[test]
+fn the_service_page_stays_open_until_a_hot_folder_is_chosen() {
+    let mut rules = rules();
+    rules.service_page = true;
+    let mut slot = Some(rules);
+    Rules::adopt(&mut slot, base(TEXT, "h2"));
+    let mut rules = slot.expect("draft");
+    assert!(rules.service_page, "a file read again keeps the page");
+    rules.choose(Some(0));
+    assert!(!rules.service_page);
+    assert_eq!(rules.chosen, Some(0));
+    rules.service_page = true;
+    rules.add(Instant::now());
+    assert!(!rules.service_page, "a new hot folder is shown");
+}
+
+#[test]
+fn a_target_folder_of_an_action_comes_from_the_dialog() {
+    let mut rules = rules();
+    let now = Instant::now();
+    rules.chosen = Some(0);
+    let config = rules.edit(now).expect("chosen");
+    config.post_actions = vec![Action::Copy {
+        to: PathBuf::new(),
+        subdir: None,
+    }];
+    config.on_error = vec![Action::Chain {
+        hotfolder: "other".to_owned(),
+    }];
+    rules.set_dir(
+        Dir::ActionTo(ActionList::Post, 0),
+        PathBuf::from("/archive"),
+        now,
+    );
+    rules.set_dir(
+        Dir::ActionTo(ActionList::Error, 0),
+        PathBuf::from("/nowhere"),
+        now,
+    );
+    rules.set_dir(
+        Dir::ActionTo(ActionList::Post, 4),
+        PathBuf::from("/nowhere"),
+        now,
+    );
+    let config = &rules.entries[0].config;
+    assert_eq!(
+        config.post_actions,
+        vec![Action::Copy {
+            to: PathBuf::from("/archive"),
+            subdir: None,
+        }]
+    );
+    assert_eq!(
+        config.on_error,
+        vec![Action::Chain {
+            hotfolder: "other".to_owned(),
+        }],
+        "an action without a folder stays as it was"
+    );
+}
