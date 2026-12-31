@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The places the menu of the notification area opens: the log folder of the service, the app
+//! next to this program, and the small settings file of the notification area.
+
+use std::path::{Path, PathBuf};
+
+use spork_automation::config;
+
+/// The log folder of a service whose configuration has `config_text`: `logs` in its state
+/// folder, or in `default_state` when the configuration names none or cannot be read.
+#[must_use]
+pub fn log_folder(config_text: Option<&str>, default_state: Option<&Path>) -> Option<PathBuf> {
+    let named = config_text
+        .and_then(|text| config::parse(text).ok())
+        .map(|c| c.service.state_dir)
+        .filter(|dir| !dir.as_os_str().is_empty());
+    named
+        .or_else(|| default_state.map(Path::to_path_buf))
+        .map(|dir| dir.join("logs"))
+}
+
+/// The app next to this program (`spork-app`, `.exe` on Windows).
+#[must_use]
+pub fn app_next_to(exe: &Path) -> PathBuf {
+    let name = if cfg!(windows) {
+        "spork-app.exe"
+    } else {
+        "spork-app"
+    };
+    exe.with_file_name(name)
+}
+
+/// The arguments that start the app at the Automation workspace (or hand that wish to the
+/// app that runs already).
+pub const OPEN_AUTOMATION: [&str; 2] = ["--workspace", "automation"];
+
+/// The program and argument that show a folder in the file manager of the system.
+#[must_use]
+pub fn folder_opener(folder: &Path) -> (&'static str, PathBuf) {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    (program, folder.to_path_buf())
+}
+
+/// Whether system notifications are on: `notifications = false` in the settings file of the
+/// notification area turns them off; a missing or unreadable file leaves them on.
+#[must_use]
+pub fn notifications_on(settings_text: Option<&str>) -> bool {
+    settings_text
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|table| table.get("notifications").and_then(toml::Value::as_bool))
+        .unwrap_or(true)
+}
+
+/// The settings file of the notification area, next to `hotfolders.toml` of the user.
+#[must_use]
+pub fn settings_file(user_config: Option<&Path>) -> Option<PathBuf> {
+    user_config.map(|dir| dir.join("tray.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_folder_lies_in_the_state_folder_of_the_configuration() {
+        let text = "schema_version = 1\n[service]\nstate_dir = \"/srv/spork/state\"\n";
+        assert_eq!(
+            log_folder(Some(text), Some(Path::new("/home/a/state"))),
+            Some(PathBuf::from("/srv/spork/state/logs"))
+        );
+        assert_eq!(
+            log_folder(Some(""), Some(Path::new("/home/a/state"))),
+            Some(PathBuf::from("/home/a/state/logs"))
+        );
+        assert_eq!(
+            log_folder(Some("not toml ["), Some(Path::new("/home/a/state"))),
+            Some(PathBuf::from("/home/a/state/logs"))
+        );
+        assert_eq!(log_folder(None, None), None);
+    }
+
+    #[test]
+    fn notifications_stay_on_unless_the_settings_turn_them_off() {
+        assert!(notifications_on(None));
+        assert!(notifications_on(Some("")));
+        assert!(notifications_on(Some("broken = [")));
+        assert!(notifications_on(Some("notifications = true\n")));
+        assert!(!notifications_on(Some("notifications = false\n")));
+    }
+
+    #[test]
+    fn the_app_lies_next_to_this_program() {
+        let exe = Path::new("/opt/spork/spork-hotfolderd");
+        let app = app_next_to(exe);
+        assert_eq!(app.parent(), Some(Path::new("/opt/spork")));
+        assert!(
+            app.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("spork-app"))
+        );
+    }
+}

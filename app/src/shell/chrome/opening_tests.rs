@@ -14,6 +14,7 @@ use spork_session::{Request, Settings};
 use super::settings_tests::{Probe, rig_on_docs};
 use super::tests::booklet_recording;
 use super::*;
+use crate::instance::Wish;
 
 fn empty() -> (Harness<'static, Shell>, Probe) {
     let (mut h, probe) = rig_on_docs(booklet_recording(), Lang::En, Settings::default(), &[]);
@@ -83,9 +84,34 @@ fn a_message_of_another_instance_opens_its_files() {
     let (mut h, probe) = empty();
     let (sender, receiver) = mpsc::channel();
     h.state_mut().opening.listen(receiver);
-    sender.send(vec!["/in/a.spork".to_owned()]).expect("sent");
+    sender
+        .send(Wish {
+            files: vec!["/in/a.spork".to_owned()],
+            workspace: None,
+        })
+        .expect("sent");
     h.run_steps(8);
     assert_eq!(opened(&probe), ["/in/a.spork"]);
+}
+
+#[test]
+fn a_message_that_asks_for_the_automation_workspace_shows_it_without_a_job() {
+    let (mut h, _probe) = empty();
+    let (sender, receiver) = mpsc::channel();
+    h.state_mut().opening.listen(receiver);
+    assert_eq!(h.state().workspace(), "start");
+    sender
+        .send(Wish {
+            files: Vec::new(),
+            workspace: Some("automation".to_owned()),
+        })
+        .expect("sent");
+    h.run_steps(4);
+    assert_eq!(h.state().workspace(), "automation");
+    // A workspace that needs a job is not taken.
+    h.state_mut().show_workspace("impose".to_owned());
+    h.run_steps(4);
+    assert_eq!(h.state().workspace(), "automation");
 }
 
 #[test]

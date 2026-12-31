@@ -19,6 +19,8 @@ accepted = [
   "OFL-1.1",
   "BSL-1.0",
   "IJG",
+  # ksni (StatusNotifierItem of the notification area under Linux).
+  "Unlicense",
 ]
 targets = [
   "x86_64-unknown-linux-gnu",

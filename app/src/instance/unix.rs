@@ -161,7 +161,7 @@ mod tests {
 
     use super::*;
 
-    fn deliver() -> (Deliver, mpsc::Receiver<Vec<String>>) {
+    fn deliver() -> (Deliver, mpsc::Receiver<crate::instance::Wish>) {
         let (sender, receiver) = mpsc::channel();
         (
             Box::new(move |paths| {
@@ -179,7 +179,7 @@ mod tests {
         assert!(socket.exists(), "left behind");
 
         let (first, received) = deliver();
-        let empty = message::encode(&[]);
+        let empty = message::encode(&crate::instance::Wish::default());
         assert!(matches!(start(&socket, &empty, first), Start::Listening));
         let mode = fs::metadata(&socket).expect("there").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
@@ -197,10 +197,13 @@ mod tests {
 
         let (second, _) = deliver();
         assert!(matches!(start(&socket, &empty, second), Start::Handed));
-        assert_eq!(received.try_recv(), Ok(Vec::new()));
+        assert_eq!(received.try_recv(), Ok(crate::instance::Wish::default()));
 
         let (third, _) = deliver();
-        let wrong = message::encode(&["relative".to_owned()]);
+        let wrong = message::encode(&crate::instance::Wish {
+            files: vec!["relative".to_owned()],
+            workspace: None,
+        });
         match start(&socket, &wrong, third) {
             Start::Refused(reason) => assert_eq!(reason, "a path is not absolute"),
             other => panic!("{other:?}"),
@@ -214,7 +217,7 @@ mod tests {
         let socket = dir.path().join("s.sock");
         fs::write(&socket, "mine").expect("written");
         let (first, _) = deliver();
-        let empty = message::encode(&[]);
+        let empty = message::encode(&crate::instance::Wish::default());
         assert!(matches!(
             start(&socket, &empty, first),
             Start::Alone(Some(_))
@@ -232,7 +235,7 @@ mod tests {
         owner.lock().expect("locked");
 
         let (second, _) = deliver();
-        let empty = message::encode(&[]);
+        let empty = message::encode(&crate::instance::Wish::default());
         // The message waits there; the first instance gets it when it catches up.
         assert!(matches!(start(&socket, &empty, second), Start::Handed));
         // The socket is still the first instance's: a new connection reaches it.

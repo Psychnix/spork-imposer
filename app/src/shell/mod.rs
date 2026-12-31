@@ -88,10 +88,14 @@ pub struct Args {
     pub pdfium: Option<PathBuf>,
     /// The files to open, as typed.
     pub files: Vec<String>,
+    /// The workspace to show, one that needs no job (`--workspace automation`, from the
+    /// notification area of the hotfolder service).
+    pub workspace: Option<String>,
 }
 
 const USAGE: &str = "Usage: spork-app [--startup-report <file>] [--config-dir <dir>] \
-[--data-dir <dir>] [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>] [files...]";
+[--data-dir <dir>] [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>] \
+[--workspace start|automation] [files...]";
 
 impl Args {
     /// Parses the command line.
@@ -120,6 +124,15 @@ impl Args {
                 "--pdf-worker" => out.pdf_worker = Some(PathBuf::from(value()?)),
                 "--worker" => out.render_worker = Some(PathBuf::from(value()?)),
                 "--pdfium" => out.pdfium = Some(PathBuf::from(value()?)),
+                "--workspace" => {
+                    let id = value()?;
+                    if !crate::workspaces::without_doc(&id) {
+                        return Err(format!(
+                            "--workspace {id}: start or automation only. {USAGE}"
+                        ));
+                    }
+                    out.workspace = Some(id);
+                }
                 "--help" | "-h" => return Err(USAGE.to_owned()),
                 other if other.starts_with('-') => {
                     return Err(format!("Unknown argument {other}. {USAGE}"));
@@ -175,22 +188,22 @@ fn absolute_files(files: &[String]) -> Vec<String> {
 fn meet_instances(
     explicit_data: Option<&Path>,
     data: Option<&Path>,
-    files: &[String],
+    wish: &instance::Wish,
     context: &Arc<OnceLock<egui::Context>>,
-) -> Result<Option<Receiver<Vec<String>>>, ExitCode> {
+) -> Result<Option<Receiver<instance::Wish>>, ExitCode> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let Some(address) = instance::address(explicit_data, data, runtime) else {
         return Ok(None);
     };
     let (sender, receiver) = mpsc::channel();
     let context = Arc::clone(context);
-    let deliver = Box::new(move |paths| {
-        let _ = sender.send(paths);
+    let deliver = Box::new(move |wish| {
+        let _ = sender.send(wish);
         if let Some(ctx) = context.get() {
             ctx.request_repaint();
         }
     });
-    match instance::start(&address, files, deliver) {
+    match instance::start(&address, wish, deliver) {
         instance::Start::Handed => Err(ExitCode::SUCCESS),
         instance::Start::Refused(reason) => {
             eprintln!("The files were not opened: {reason}");
@@ -408,7 +421,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    let files = absolute_files(&args.files);
+    let wish = instance::Wish {
+        files: absolute_files(&args.files),
+        workspace: args.workspace,
+    };
     let context = Arc::new(OnceLock::<egui::Context>::new());
     let explicit_data = args.data_dir.clone();
     let config_dir = args.config_dir.or_else(dirs::config_dir);
@@ -426,7 +442,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
         match meet_instances(
             explicit_data.as_deref(),
             data_dir.as_deref(),
-            &files,
+            &wish,
             &context,
         ) {
             Ok(messages) => messages,
@@ -537,7 +553,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                     Some(crate::automation::link::services(env!("CARGO_PKG_VERSION"))),
                     Some(crate::automation::link::in_app()),
                 ));
-            shell.open_files(files);
+            shell.open_files(wish.files);
+            if let Some(workspace) = wish.workspace {
+                shell.show_workspace(workspace);
+            }
             if let Some(messages) = messages {
                 shell = shell.with_instance(messages);
             }
@@ -837,6 +856,22 @@ mod tests {
         assert!(viewer(&["--check", "book.pdf"]));
         assert!(!viewer(&["book.pdf"]));
         assert!(!viewer(&["--lang", "en", "book.pdf"]));
+    }
+
+    #[test]
+    fn a_workspace_that_needs_no_job_can_be_asked_for() {
+        let args = parse(&["--workspace", "automation"]).expect("parsed");
+        assert_eq!(args.workspace.as_deref(), Some("automation"));
+        assert_eq!(
+            parse(&["--workspace", "start"])
+                .expect("parsed")
+                .workspace
+                .as_deref(),
+            Some("start")
+        );
+        let error = parse(&["--workspace", "impose"]).expect_err("refused");
+        assert!(error.contains("start or automation only"), "{error}");
+        assert!(parse(&["--workspace"]).is_err());
     }
 
     #[test]

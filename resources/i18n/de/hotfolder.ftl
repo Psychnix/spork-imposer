@@ -66,3 +66,30 @@ hotfolder-finding-e-hf-timeout = Der Auftrag hat das Zeitlimit überschritten.
 hotfolder-finding-e-hf-memory = Der Auftrag hat das Speicherlimit überschritten.
 hotfolder-finding-e-hf-input-changed = Eine Eingabedatei fehlt oder wurde verändert.
 hotfolder-finding-e-hf-cancelled = Der Auftrag wurde abgebrochen.
+
+# Statusanzeige im Infobereich (spork-hotfolderd tray, Spec hotfolder 11.2).
+tray-look-ready = Hotfolder bereit
+tray-look-working = Hotfolder arbeiten
+tray-look-error = Fehler bei den Hotfoldern
+tray-look-offline = Kein Hotfolder-Dienst verbunden
+tray-part-idle = bereit
+tray-part-paused = angehalten
+tray-part-disabled = deaktiviert
+tray-part-unreadable = Eingangsordner nicht lesbar
+tray-part-waiting = { $count } wartend
+tray-part-running = { $count } läuft
+tray-part-errors = { $count ->
+        [one] 1 Fehler in 24 h
+       *[other] { $count } Fehler in 24 h
+    }
+tray-none = Noch keine Hotfolder
+tray-open = Spork Imposer öffnen
+tray-pause-all = Alle anhalten
+tray-resume-all = Alle fortsetzen
+tray-logs = Protokollordner öffnen
+tray-quit = Beenden
+tray-notify-title = Fehler im Hotfolder „{ $name }“
+tray-notify-body = { $count ->
+        [one] Ein Auftrag ist fehlgeschlagen.
+       *[other] { $count } Aufträge sind fehlgeschlagen.
+    }

@@ -26,9 +26,11 @@ const WAIT: Duration = Duration::from_secs(2);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address(#[cfg_attr(not(any(unix, windows)), allow(dead_code))] PathBuf);
 
-/// Takes the files of an accepted message, in the listener thread. An empty list only asks for
+pub use message::Wish;
+
+/// Takes what an accepted message asks for, in the listener thread. An empty wish only asks for
 /// the window.
-pub type Deliver = Box<dyn Fn(Vec<String>) + Send>;
+pub type Deliver = Box<dyn Fn(Wish) + Send>;
 
 /// How a start went.
 #[derive(Debug)]
@@ -100,17 +102,17 @@ fn pipe_name(sid: &str, data: Option<&str>) -> String {
     name
 }
 
-/// Hands `paths` to the running instance, or becomes the first one, which gets every later
+/// Hands `wish` to the running instance, or becomes the first one, which gets every later
 /// message through `deliver`.
 #[must_use]
-pub fn start(address: &Address, paths: &[String], deliver: Deliver) -> Start {
+pub fn start(address: &Address, wish: &Wish, deliver: Deliver) -> Start {
     #[cfg(any(unix, windows))]
     {
-        channel::start(&address.0, &message::encode(paths), deliver)
+        channel::start(&address.0, &message::encode(wish), deliver)
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = (address, paths, deliver);
+        let _ = (address, wish, deliver);
         Start::Alone(None)
     }
 }
@@ -170,8 +172,8 @@ fn outcome(message: &[u8], answer: &[u8]) -> Option<Start> {
 /// Checks a received message, hands the files on and returns the answer.
 fn answer(received: &[u8], deliver: &Deliver) -> &'static [u8] {
     match message::parse(received) {
-        Ok(paths) => {
-            deliver(paths);
+        Ok(wish) => {
+            deliver(wish);
             message::ACCEPTED
         }
         Err(why) => {
