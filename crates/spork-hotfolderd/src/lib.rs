@@ -125,7 +125,8 @@ fn system_dir() -> Option<PathBuf> {
 }
 
 /// The configuration folder of the user, as the app uses it.
-pub(crate) fn user_config_dir() -> Option<PathBuf> {
+#[must_use]
+pub fn user_config_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         var("APPDATA")?
     } else if cfg!(target_os = "macos") {

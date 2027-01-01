@@ -66,6 +66,17 @@ pub fn notifications_on(settings_text: Option<&str>) -> bool {
         .unwrap_or(true)
 }
 
+/// `settings_text` (the settings file, if there is one) with `notifications` set to `on`; other
+/// keys stay. An unreadable file is replaced.
+#[must_use]
+pub fn with_notifications(settings_text: Option<&str>, on: bool) -> String {
+    let mut table = settings_text
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .unwrap_or_default();
+    table.insert("notifications".to_owned(), toml::Value::Boolean(on));
+    toml::to_string(&table).unwrap_or_else(|_| format!("notifications = {on}\n"))
+}
+
 /// The settings file of the notification area, next to `hotfolders.toml` of the user.
 #[must_use]
 pub fn settings_file(user_config: Option<&Path>) -> Option<PathBuf> {
@@ -75,6 +86,21 @@ pub fn settings_file(user_config: Option<&Path>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notification_setting_is_written_next_to_other_keys() {
+        let text = with_notifications(None, false);
+        assert!(!notifications_on(Some(&text)));
+        let text = with_notifications(Some(&text), true);
+        assert!(notifications_on(Some(&text)));
+        let text = with_notifications(Some("later = 3\nnotifications = true\n"), false);
+        assert!(!notifications_on(Some(&text)));
+        assert!(text.contains("later = 3"), "{text}");
+        assert!(!notifications_on(Some(&with_notifications(
+            Some("not toml ["),
+            false
+        ))));
+    }
 
     #[test]
     fn the_log_folder_is_the_one_in_the_state_folder_the_service_reports() {

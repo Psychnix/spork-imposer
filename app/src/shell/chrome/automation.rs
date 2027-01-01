@@ -380,6 +380,12 @@ impl Shell {
         self.toasts.push(kind, text, action);
     }
 
+    /// A setting of the notification area from the hot folder panel (spec 11.2); a failure
+    /// stands under the setting.
+    pub(super) fn tray_op(&mut self, op: crate::automation::tray::TrayOp) {
+        self.automation.link.tray_op(op);
+    }
+
     /// `automation.run_in_app` (spec 9.2).
     pub(super) fn run_in_app(&mut self, ctx: &Context) {
         let refusal = match self.automation.link.run_in_app(ctx) {
