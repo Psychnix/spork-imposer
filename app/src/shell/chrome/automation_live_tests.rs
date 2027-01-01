@@ -193,7 +193,18 @@ fn the_automation_workspace_works_against_a_runtime_in_the_app() {
     h.get_by(|n| n.label().as_deref() == Some("flyer") && n.role() == Role::Button)
         .click();
     h.run_steps(3);
-    h.get_by_label(&site.dir("in").display().to_string());
+    // A long temporary folder (macOS) is cut at the front to fit the row, so only its end counts.
+    let input = site.dir("in");
+    let tail = Path::new(site.root.path().file_name().expect("name")).join("in");
+    let tail = tail.display().to_string();
+    assert!(input.display().to_string().ends_with(&tail));
+    let ends = |text: Option<String>| text.is_some_and(|t| t.ends_with(&tail));
+    assert!(
+        h.get_all_by(|n| ends(n.label()) || ends(n.value()))
+            .next()
+            .is_some(),
+        "the input folder {tail}"
+    );
     // Paused, so that a file can lie in the input folder for the test run.
     h.get_by_label("Pause").click();
     wait(&mut h, "the pause", |s| {
