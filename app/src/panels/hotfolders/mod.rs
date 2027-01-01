@@ -16,6 +16,7 @@ use egui::{Id, RichText, Ui};
 use crate::automation::desk::{Act, Ask};
 use crate::automation::link::Kind;
 use crate::automation::rules::RulesOp;
+use crate::automation::tray::{TrayNote, TrayOp};
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{size, space};
@@ -75,6 +76,56 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 command(ui, env, out, "automation.run_in_app");
             });
         }
+    }
+    tray(ui, env, out);
+}
+
+/// The settings of the notification area below the panel (spec 11.2): autostart at login and
+/// notifications for new errors.
+fn tray(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
+    let tray = env.link.tray();
+    if !tray.shown() {
+        return;
+    }
+    let texts = env.texts;
+    let t = env.t;
+    ui.add_space(space::S2);
+    ui.separator();
+    ui.label(
+        RichText::new(texts.get("ui-hotfolder-tray"))
+            .strong()
+            .color(t.text_primary),
+    );
+    let mut starts = tray.autostart();
+    let autostart = ui.add_enabled(
+        tray.autostart_known(),
+        egui::Checkbox::new(&mut starts, texts.get("ui-hotfolder-tray-autostart")),
+    );
+    if autostart.changed() {
+        out.push(Out::Tray(TrayOp::Autostart(starts)));
+    }
+    let mut notifications = tray.notifications();
+    let notify = ui.add_enabled(
+        tray.notifications_known(),
+        egui::Checkbox::new(
+            &mut notifications,
+            texts.get("ui-hotfolder-tray-notifications"),
+        ),
+    );
+    if notify.changed() {
+        out.push(Out::Tray(TrayOp::Notifications(notifications)));
+    }
+    let note = match tray.note() {
+        Some(TrayNote::NoProgram(path)) => {
+            Some(texts.fmt("ui-hotfolder-tray-no-program", &[("path", path)]))
+        }
+        Some(TrayNote::Failed(error)) => {
+            Some(texts.fmt("ui-hotfolder-tray-failed", &[("error", error)]))
+        }
+        None => None,
+    };
+    if let Some(note) = note {
+        ui.label(RichText::new(note).small().color(t.danger));
     }
 }
 

@@ -193,6 +193,21 @@ The status bar shows the field "Hot folder" with the state of the service once a
 - **Start service** and **Stop service** (menu Automation) start and stop the installed service: on Windows the system asks for administrator rights; on Linux the app runs `systemctl --user start|stop spork-hotfolderd` for the user service; on macOS it loads and starts the LaunchAgent with `launchctl`. For the system service on Linux and for a LaunchDaemon the app shows the command for an administrator, with a button to copy it.
 - **Run in the app** runs the hot folders of `hotfolders.toml` in your user configuration folder inside the app, without a service (an empty configuration is created when there is none). They stop when the app closes or with **Stop service**. This needs that no service runs the same configuration.
 
+## Notification area
+
+`spork-tray` shows the hot folders as a symbol in the notification area of your desktop (`spork-hotfolderd tray` does the same from a terminal). It asks the service every two seconds: first the system service, then your user service.
+
+- **Symbol and tooltip:** ready, working (jobs wait or run), error (an input folder cannot be read, or a job failed since you last opened the menu), not connected.
+- **Menu:** the state and one line per hot folder, then **Open Spork Imposer** (starts the app at the Automation workspace, or switches a running app there), **Pause all** or **Resume all**, **Open log folder** and **Quit** (ends only the symbol; the service keeps running).
+- **Notifications:** a job that fails shows a system notification. On Linux this needs a notification service of the desktop.
+
+In the Automation workspace, the panel Hot folders has the section **Notification area** at the bottom:
+
+- **Show in the notification area at login** writes an autostart entry that starts `spork-tray` next to the app: the value "Spork Imposer" under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` on Windows, `~/Library/LaunchAgents/spork-imposer.tray.plist` on macOS, and `~/.config/autostart/spork-imposer-tray.desktop` on Linux. Turning it off removes the entry. The symbol appears at your next login; to see it now, start `spork-tray` once.
+- **Notify me of new errors** writes `notifications = true` or `false` to `tray.toml` in your user configuration folder. A running symbol uses the change for the next error.
+
+If the app says that the program for the notification area is missing, `spork-tray` is not installed next to the app.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |

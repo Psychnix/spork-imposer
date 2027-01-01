@@ -288,6 +288,8 @@ pub struct Link {
     wanted_job: Option<(String, String)>,
     /// The draft of the rule editor; it outlasts a lost connection.
     rules: Option<Rules>,
+    /// The settings of the notification area (`hotfolder.md` 11.2).
+    tray: super::tray::Tray,
     /// The number of the latest check of the draft: older answers are dropped.
     check_ticket: u64,
     /// The number of the latest file test: an answer to an earlier one is dropped.
@@ -339,6 +341,7 @@ impl Link {
             held: Vec::new(),
             wanted_job: None,
             rules: None,
+            tray: super::tray::Tray::default(),
             cli: CliForm::default(),
             check_ticket: 0,
             test_ticket: 0,
@@ -771,6 +774,24 @@ impl Link {
                 }
             }
         }
+    }
+
+    /// The link with the settings of the notification area at their places.
+    #[must_use]
+    pub fn with_tray(mut self, tray: super::tray::Tray) -> Self {
+        self.tray = tray;
+        self
+    }
+
+    /// The settings of the notification area (`hotfolder.md` 11.2).
+    #[must_use]
+    pub fn tray(&self) -> &super::tray::Tray {
+        &self.tray
+    }
+
+    /// Changes a setting of the notification area.
+    pub fn tray_op(&mut self, op: super::tray::TrayOp) {
+        self.tray.apply(op);
     }
 
     /// The draft of the rule editor, once the configuration was read.

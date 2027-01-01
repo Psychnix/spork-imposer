@@ -549,10 +549,13 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                 .with_data_dir(data_dir)
                 .with_forced_language(forced_language)
                 .with_resources(resources::Resources::discover())
-                .with_automation(crate::automation::Link::new(
-                    Some(crate::automation::link::services(env!("CARGO_PKG_VERSION"))),
-                    Some(crate::automation::link::in_app()),
-                ));
+                .with_automation(
+                    crate::automation::Link::new(
+                        Some(crate::automation::link::services(env!("CARGO_PKG_VERSION"))),
+                        Some(crate::automation::link::in_app()),
+                    )
+                    .with_tray(crate::automation::tray::Tray::for_user()),
+                );
             shell.open_files(wish.files);
             if let Some(workspace) = wish.workspace {
                 shell.show_workspace(workspace);

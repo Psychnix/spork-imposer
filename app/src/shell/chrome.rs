@@ -72,6 +72,8 @@ pub enum Out {
     /// Change the draft of the rule editor, save it, or delete a hot folder (`hotfolder.md`
     /// 12.1, 12.2).
     Rules(crate::automation::rules::RulesOp),
+    /// Change a setting of the notification area (`hotfolder.md` 11.2).
+    Tray(crate::automation::tray::TrayOp),
     /// Send a request to the session.
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
@@ -1802,6 +1804,7 @@ impl Shell {
             Out::FindInLog(text) => self.automation.link.find_in_log(&text),
             Out::ReloadAutomation => self.automation.link.reload(ctx),
             Out::Rules(op) => self.rules_op(ctx, op),
+            Out::Tray(op) => self.tray_op(op),
             Out::Recovery(op) => self.recovery_op(op),
             Out::Hint(doc, op) => self.hint(ctx, doc, op),
             Out::Page(op) => self.page_op(&op),

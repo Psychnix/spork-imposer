@@ -5,6 +5,7 @@
 //! the calls of the menu; the thread of the symbol only draws and reacts. Ending it ends only
 //! the display, never the service.
 
+pub mod autostart;
 pub mod icons;
 pub mod model;
 pub mod places;
@@ -439,7 +440,14 @@ mod platform {
         calls: Sender<Call>,
         call_rx: Receiver<Call>,
     ) -> Result<(), RunError> {
-        let event_loop = EventLoop::<Event>::with_user_event()
+        let mut builder = EventLoop::<Event>::with_user_event();
+        // Only the symbol, no icon in the Dock (a LaunchAgent starts it at login).
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+            builder.with_activation_policy(ActivationPolicy::Accessory);
+        }
+        let event_loop = builder
             .build()
             .map_err(|e| RunError::Io(format!("event loop: {e}")))?;
         event_loop.set_control_flow(ControlFlow::Wait);

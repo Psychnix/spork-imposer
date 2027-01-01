@@ -10,5 +10,6 @@ pub mod link;
 pub mod rules;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod tray;
 
 pub use link::{Badge, Link, Mode};

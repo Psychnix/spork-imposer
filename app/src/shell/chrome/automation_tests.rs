@@ -64,6 +64,50 @@ fn a_service_shows_its_state_in_the_status_bar_and_a_click_opens_the_workspace_w
 }
 
 #[test]
+fn the_panel_switches_autostart_and_notifications_of_the_notification_area() {
+    use crate::automation::tray::Tray;
+    use spork_hotfolderd::tray::autostart::Autostart;
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let program = dir.path().join("spork-tray");
+    std::fs::write(&program, "").expect("program");
+    let entry = dir
+        .path()
+        .join("autostart")
+        .join("spork-imposer-tray.desktop");
+    let settings = dir.path().join("tray.toml");
+    let tray = Tray::new(
+        Some(Autostart::in_file(entry.clone(), program)),
+        Some(settings.clone()),
+    );
+    let script = Scripted::new();
+    let shell = nothing(Lang::En)
+        .with_automation(Link::new(Some(script.connect(Mode::User, false)), None).with_tray(tray));
+    let mut h = harness(shell, wide());
+    run(&mut h, "automation.hotfolders");
+    h.get_by_label("Notification area");
+
+    h.get_by_label("Show in the notification area at login")
+        .click();
+    h.run_steps(4);
+    assert!(entry.is_file(), "the autostart entry was written");
+    assert!(h.state().automation().tray().autostart());
+
+    h.get_by_label("Notify me of new errors").click();
+    h.run_steps(4);
+    let text = std::fs::read_to_string(&settings).expect("settings");
+    assert!(
+        !spork_hotfolderd::tray::places::notifications_on(Some(&text)),
+        "{text}"
+    );
+
+    h.get_by_label("Show in the notification area at login")
+        .click();
+    h.run_steps(4);
+    assert!(!entry.exists(), "the autostart entry was removed");
+}
+
+#[test]
 fn without_a_service_the_panel_offers_to_run_the_hot_folders_in_the_app_and_stops_them() {
     let script = Scripted::new();
     let shell = nothing(Lang::En).with_automation(Link::new(

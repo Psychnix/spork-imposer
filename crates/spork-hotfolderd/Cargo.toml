@@ -12,6 +12,11 @@ publish.workspace = true
 name = "spork-hotfolderd"
 path = "src/main.rs"
 
+# The notification area without a console window, for the autostart entry (spec 11.2).
+[[bin]]
+name = "spork-tray"
+path = "src/bin/spork-tray.rs"
+
 [dependencies]
 clap.workspace = true
 ctrlc.workspace = true
@@ -42,6 +47,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_NetManagement",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_System_Registry",
 ] }
 
 [dev-dependencies]
