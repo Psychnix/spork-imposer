@@ -46,7 +46,7 @@ fn harness(shell: Shell) -> Harness<'static, Shell> {
     harness
 }
 
-fn shell(data: &Path, messages: mpsc::Receiver<Vec<String>>) -> Shell {
+fn shell(data: &Path, messages: mpsc::Receiver<instance::Wish>) -> Shell {
     let identity = Identity {
         user: "tester".into(),
         host: "test-host".into(),
@@ -151,9 +151,9 @@ fn a_second_instance_hands_its_file_to_the_first_and_bad_messages_open_nothing()
     let (sender, messages) = mpsc::channel();
     let start = instance::start(
         &address,
-        &[],
-        Box::new(move |paths| {
-            let _ = sender.send(paths);
+        &instance::Wish::default(),
+        Box::new(move |wish| {
+            let _ = sender.send(wish);
         }),
     );
     assert!(matches!(start, Start::Listening), "{start:?}");
@@ -189,6 +189,16 @@ fn a_second_instance_hands_its_file_to_the_first_and_bad_messages_open_nothing()
     );
     // Nothing of the second instance is left behind: no log, no run marker.
     assert!(!data.join("logs").exists());
+
+    // The notification area of the hotfolder service asks for the Automation workspace.
+    let (code, errors) = second(&data, &config, &["--workspace", "automation"], dir.path());
+    assert_eq!(code, Some(0), "{errors}");
+    run_until(&mut h, "the automation workspace", |s| {
+        s.workspace() == "automation"
+    });
+    let (code, errors) = second(&data, &config, &["--workspace", "impose"], dir.path());
+    assert_eq!(code, Some(64), "{errors}");
+    assert!(errors.contains("start or automation only"), "{errors}");
 }
 
 #[test]

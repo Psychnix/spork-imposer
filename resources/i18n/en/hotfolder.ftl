@@ -66,3 +66,30 @@ hotfolder-finding-e-hf-timeout = The job exceeded the time limit.
 hotfolder-finding-e-hf-memory = The job exceeded the memory limit.
 hotfolder-finding-e-hf-input-changed = An input file is missing or was changed.
 hotfolder-finding-e-hf-cancelled = The job was cancelled.
+
+# Status in the notification area (spork-hotfolderd tray, spec hotfolder 11.2).
+tray-look-ready = Hot folders ready
+tray-look-working = Hot folders working
+tray-look-error = Hot folder errors
+tray-look-offline = No hot folder service connected
+tray-part-idle = ready
+tray-part-paused = paused
+tray-part-disabled = disabled
+tray-part-unreadable = input folder not readable
+tray-part-waiting = { $count } waiting
+tray-part-running = { $count } running
+tray-part-errors = { $count ->
+        [one] 1 error in 24 h
+       *[other] { $count } errors in 24 h
+    }
+tray-none = No hot folders yet
+tray-open = Open Spork Imposer
+tray-pause-all = Pause all
+tray-resume-all = Resume all
+tray-logs = Open log folder
+tray-quit = Quit
+tray-notify-title = Error in hot folder “{ $name }”
+tray-notify-body = { $count ->
+        [one] A job failed.
+       *[other] { $count } jobs failed.
+    }

@@ -137,10 +137,14 @@ pub struct HotfolderInfo {
 pub struct Status {
     /// What the owner of the state folder wrote (program, PID, machine, start).
     pub owner: Option<String>,
-    /// The configuration file.
+    /// The configuration file, absolute.
     pub config_path: String,
     /// SHA-256 of the configuration in use.
     pub config_hash: String,
+    /// The state folder in use, absolute, as the service resolved it (its `logs` folder holds
+    /// the logs); older services leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_dir: Option<String>,
     /// All hotfolders of the configuration.
     pub hotfolders: Vec<HotfolderInfo>,
 }
@@ -393,6 +397,7 @@ impl fmt::Debug for ServiceOptions {
 struct Base {
     config_path: String,
     hash: String,
+    state_dir: String,
     /// All hotfolders with `enabled`, in the order of the file.
     hotfolders: Vec<(String, bool)>,
     owner: Option<String>,
@@ -402,6 +407,11 @@ struct Base {
 struct Shared {
     subscribers: Mutex<Vec<Sender<Notification>>>,
     base: Mutex<Base>,
+}
+
+/// `path` against the working folder of the service, as the runtime resolves it.
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -436,6 +446,7 @@ impl Shared {
             owner: base.owner.clone(),
             config_path: base.config_path.clone(),
             config_hash: base.hash.clone(),
+            state_dir: (!base.state_dir.is_empty()).then(|| base.state_dir.clone()),
             hotfolders,
         }
     }
@@ -536,7 +547,9 @@ impl Service {
         config.service.state_dir.clone_from(&state_dir);
         {
             let mut base = lock(&self.shared.base);
-            base.config_path = self.options.config_path.display().to_string();
+            // Absolute, so a client in another working folder finds the same files.
+            base.config_path = absolute(&self.options.config_path).display().to_string();
+            base.state_dir = absolute(&state_dir).display().to_string();
             base.hash = text_hash(text);
             base.hotfolders = config
                 .hotfolders

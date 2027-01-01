@@ -44,6 +44,9 @@ exceptions = [
   { crate = "spork-sep-worker", allow = ["AGPL-3.0-or-later"] },
   # Only on wasm32 (rustls-platform-verifier), which we never build; root certificates are data (ADR-0029).
   { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  # StatusNotifierItem for the notification area under Linux (tray-icon `ksni`, spec hotfolder 11.2);
+  # public-domain dedication, compatible with GPL-3.0-or-later.
+  { crate = "ksni", allow = ["Unlicense"] },
 ]
 
 [licenses.private]

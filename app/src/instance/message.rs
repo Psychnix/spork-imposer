@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The one message a second instance may send, and the answers to it (`files.md` 13.1).
+//! The one message a second instance may send, and the answers to it (`files.md` 13.1): the
+//! files to open and, from the notification area of the hotfolder service, the workspace to
+//! show (spec `hotfolder.md` 11.2).
 
 use std::fmt;
 use std::path::Path;
@@ -19,6 +21,18 @@ pub const REFUSED: &[u8] = b"{\"ok\":false}\n";
 #[serde(deny_unknown_fields)]
 struct Open {
     open: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<String>,
+}
+
+/// What a start asks of the running instance. Nothing at all only asks for the window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wish {
+    /// The files to open, absolute.
+    pub files: Vec<String>,
+    /// The workspace to show; only one that needs no job
+    /// ([`crate::workspaces::without_doc`]).
+    pub workspace: Option<String>,
 }
 
 /// Why a message was thrown away. It never names what the message held.
@@ -26,7 +40,7 @@ struct Open {
 pub enum Reject {
     /// More than [`MAX_LEN`] bytes.
     TooLarge,
-    /// Not `{"open":[…]}` and nothing else.
+    /// Not `{"open":[…]}` (with a `"workspace"` that needs no job at most) and nothing else.
     NotTheMessage,
     /// A path that is not absolute.
     RelativePath,
@@ -45,23 +59,25 @@ impl fmt::Display for Reject {
     }
 }
 
-/// The message that asks to open `paths`, closed by a newline.
+/// The message that asks for `wish`, closed by a newline.
 #[must_use]
-pub fn encode(paths: &[String]) -> Vec<u8> {
+pub fn encode(wish: &Wish) -> Vec<u8> {
     let message = Open {
-        open: paths.to_vec(),
+        open: wish.files.clone(),
+        workspace: wish.workspace.clone(),
     };
-    // A list of strings always serialises.
+    // Strings always serialise.
     let mut bytes = serde_json::to_vec(&message).unwrap_or_default();
     bytes.push(b'\n');
     bytes
 }
 
-/// The files a message asks to open. The whole message is refused when one of them is wrong.
+/// What a message asks for. The whole message is refused when a file or the workspace is
+/// wrong.
 ///
 /// # Errors
 /// With why the message is not taken.
-pub fn parse(bytes: &[u8]) -> Result<Vec<String>, Reject> {
+pub fn parse(bytes: &[u8]) -> Result<Wish, Reject> {
     if bytes.len() > MAX_LEN {
         return Err(Reject::TooLarge);
     }
@@ -70,6 +86,13 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<String>, Reject> {
         return Err(Reject::NotTheMessage);
     }
     let message: Open = serde_json::from_slice(bytes).map_err(|_| Reject::NotTheMessage)?;
+    if message
+        .workspace
+        .as_deref()
+        .is_some_and(|id| !crate::workspaces::without_doc(id))
+    {
+        return Err(Reject::NotTheMessage);
+    }
     for path in &message.open {
         let path = Path::new(path);
         if !path.is_absolute() {
@@ -79,7 +102,10 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<String>, Reject> {
             return Err(Reject::NotAFile);
         }
     }
-    Ok(message.open)
+    Ok(Wish {
+        files: message.open,
+        workspace: message.workspace,
+    })
 }
 
 #[cfg(test)]
@@ -95,9 +121,32 @@ mod tests {
     #[test]
     fn an_encoded_list_of_existing_files_is_read_back() {
         let dir = tempfile::tempdir().expect("a folder");
-        let paths = vec![file(dir.path(), "a.spork"), file(dir.path(), "b.pdf")];
-        assert_eq!(parse(&encode(&paths)), Ok(paths));
-        assert_eq!(parse(br#"{"open":[]}"#), Ok(Vec::new()));
+        let wish = Wish {
+            files: vec![file(dir.path(), "a.spork"), file(dir.path(), "b.pdf")],
+            workspace: None,
+        };
+        assert_eq!(parse(&encode(&wish)), Ok(wish));
+        assert_eq!(parse(br#"{"open":[]}"#), Ok(Wish::default()));
+    }
+
+    #[test]
+    fn a_message_may_ask_for_a_workspace_that_needs_no_job() {
+        let wish = Wish {
+            files: Vec::new(),
+            workspace: Some("automation".to_owned()),
+        };
+        let bytes = encode(&wish);
+        assert_eq!(bytes, b"{\"open\":[],\"workspace\":\"automation\"}\n");
+        assert_eq!(parse(&bytes), Ok(wish));
+        // Without a workspace the message stays as it was.
+        assert_eq!(encode(&Wish::default()), b"{\"open\":[]}\n");
+        for text in [
+            r#"{"open":[],"workspace":"impose"}"#,
+            r#"{"open":[],"workspace":"nowhere"}"#,
+            r#"{"open":[],"workspace":7}"#,
+        ] {
+            assert_eq!(parse(text.as_bytes()), Err(Reject::NotTheMessage), "{text}");
+        }
     }
 
     #[test]
@@ -119,7 +168,7 @@ mod tests {
     fn a_message_over_the_limit_is_refused() {
         let mut bytes = br#"{"open":[]}"#.to_vec();
         bytes.resize(MAX_LEN, b' ');
-        assert_eq!(parse(&bytes), Ok(Vec::new()));
+        assert_eq!(parse(&bytes), Ok(Wish::default()));
         bytes.push(b' ');
         assert_eq!(parse(&bytes), Err(Reject::TooLarge));
     }
@@ -135,7 +184,11 @@ mod tests {
             (dir.path().to_string_lossy().into_owned(), Reject::NotAFile),
         ];
         for (bad, why) in cases {
-            assert_eq!(parse(&encode(&[good.clone(), bad])), Err(why));
+            let wish = Wish {
+                files: vec![good.clone(), bad],
+                workspace: None,
+            };
+            assert_eq!(parse(&encode(&wish)), Err(why));
         }
     }
 }

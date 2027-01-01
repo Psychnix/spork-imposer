@@ -13,9 +13,12 @@ use spork_session::{LibraryLayer, Request, Response, RpcError};
 
 use super::Shell;
 use crate::canvas::drops::FileKind;
+use crate::commands::dispatch::Effect;
+use crate::instance::Wish;
 use crate::panels::PanelId;
 use crate::shell::files::Prompt;
 use crate::shell::toasts::Kind;
+use crate::workspaces;
 
 /// A template file larger than this is not read.
 const MAX_TEMPLATE: u64 = 16 * 1024 * 1024;
@@ -38,7 +41,9 @@ pub(super) struct Opening {
     /// One entry per command line or message: the files that came together.
     queue: VecDeque<Vec<String>>,
     /// The messages of further instances.
-    messages: Option<Receiver<Vec<String>>>,
+    messages: Option<Receiver<Wish>>,
+    /// A workspace to show once the window is there.
+    workspace: Option<String>,
     /// The answers of the imports of templates.
     tx: Sender<Imported>,
     rx: Receiver<Imported>,
@@ -50,6 +55,7 @@ impl Default for Opening {
         Self {
             queue: VecDeque::new(),
             messages: None,
+            workspace: None,
             tx,
             rx,
         }
@@ -57,7 +63,7 @@ impl Default for Opening {
 }
 
 impl Opening {
-    pub(super) fn listen(&mut self, messages: Receiver<Vec<String>>) {
+    pub(super) fn listen(&mut self, messages: Receiver<Wish>) {
         self.messages = Some(messages);
     }
 }
@@ -93,9 +99,17 @@ impl Shell {
         }
     }
 
+    /// Shows workspace `id`, one that needs no job, once the window is there (the command line
+    /// or the notification area of the hotfolder service asks for it).
+    pub fn show_workspace(&mut self, id: String) {
+        if workspaces::without_doc(&id) {
+            self.opening.workspace = Some(id);
+        }
+    }
+
     /// Takes the messages of further instances from `messages`.
     #[must_use]
-    pub fn with_instance(mut self, messages: Receiver<Vec<String>>) -> Self {
+    pub fn with_instance(mut self, messages: Receiver<Wish>) -> Self {
         self.opening.listen(messages);
         self
     }
@@ -103,15 +117,25 @@ impl Shell {
     /// Takes in what further instances sent and opens what is waiting. While a question or a
     /// dialog is open, the files wait.
     pub(super) fn follow_opening(&mut self, ctx: &Context) {
-        while let Some(paths) = self
+        while let Some(wish) = self
             .opening
             .messages
             .as_ref()
             .and_then(|messages| messages.try_recv().ok())
         {
-            self.open_files(paths);
+            self.open_files(wish.files);
+            if let Some(id) = wish.workspace {
+                self.show_workspace(id);
+            }
             for command in [ViewportCommand::Minimized(false), ViewportCommand::Focus] {
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
+            }
+        }
+        if let Some(id) = self.opening.workspace.take() {
+            if id == workspaces::AUTOMATION {
+                self.show_automation(ctx, PanelId::Hotfolders);
+            } else {
+                self.effect(ctx, Effect::Workspace(id));
             }
         }
         while let Ok((path, step, result)) = self.opening.rx.try_recv() {

@@ -219,7 +219,9 @@
     - [x] M12e3 in zwei Teilen, je ein PR:
       - [x] M12e3a Regel-Editor (12.2) mit den Gruppen Allgemein, Eingang, Vorlage, Dateinamen, Ausgabe und Grenzen, Live-Prüfung, Testlauf und Speichern mit Konfliktfall; Schreiben einzelner Hotfolder in den Text der Datei, ohne Kommentare und unveränderte Einträge anzufassen; in der Hotfolder-Liste „Neu“, „Duplizieren“ und „Löschen“ (12.1).
       - [x] M12e3b Formulare für Nachaktionen, Fehleraktionen und variable Daten, Seite „Dienst“ (12.2) und CLI-Befehlsgenerator (12.5).
-    - [ ] M12e4 Infobereich `spork-hotfolderd tray` mit Autostart und Benachrichtigung (11.2).
+    - [ ] M12e4 Infobereich `spork-hotfolderd tray` mit Autostart und Benachrichtigung (11.2), in zwei Teilen:
+      - [ ] M12e4a Programm im Infobereich: Symbol mit vier Zuständen, Tooltip, Menü, „Alle anhalten“/„Alle fortsetzen“, Protokollordner, Benachrichtigung bei neuem Fehler, „Spork Imposer öffnen“ über `spork-app --workspace automation` (auch an eine laufende App).
+      - [ ] M12e4b Autostart (Windows `Run`, macOS LaunchAgent, Linux XDG-Autostart) und die Einstellungen Autostart und Benachrichtigungen im Arbeitsbereich Automatisierung, Benutzerdoku.
     - [ ] M12e5 Test Nr. 19 mit Bild-Snapshots, Gleichwertigkeit GUI und CLI (8.2), Abnahme M12.
 - **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.
 

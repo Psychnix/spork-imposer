@@ -49,6 +49,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the status of the service in the notification area (ends only the display).
+    Tray {
+        /// Ask the service at this socket or pipe.
+        #[arg(long, value_name = "ADDRESS")]
+        address: Option<PathBuf>,
+    },
     /// Install, remove, start or stop the Windows service.
     Service {
         #[command(subcommand)]
@@ -133,6 +139,7 @@ fn run_command(command: Command) -> Result<(), RunError> {
             }
             Ok(())
         }
+        Command::Tray { address } => spork_hotfolderd::tray::run(address.map(Address::new)),
         Command::Service { action } => service(&action),
     }
 }
