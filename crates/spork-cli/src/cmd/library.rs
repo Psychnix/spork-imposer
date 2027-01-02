@@ -161,7 +161,9 @@ fn list(ctx: &Ctx, only: Option<KindArg>) -> Result<Outcome, Failure> {
                 .collect(),
         };
         for (id, name, layer) in rows {
-            outcome.line(format!("{}  {id}  {name}  [{layer}]", kind.name()));
+            // The line shows the name in the language of the run; the JSON keeps the file's name.
+            let shown = ctx.library_name(layer, &id, &name);
+            outcome.line(format!("{}  {id}  {shown}  [{layer}]", kind.name()));
             entries.push(json!({
                 "kind": kind.name(), "id": id, "name": name, "layer": layer.to_string(),
             }));

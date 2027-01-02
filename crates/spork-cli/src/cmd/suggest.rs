@@ -254,8 +254,11 @@ pub fn run(ctx: &Ctx, args: &SuggestArgs) -> Result<Outcome, Failure> {
     let mut outcome = Outcome::default();
     let name_of = |kind: AssetKind, id: &AssetId| {
         library
-            .get(&AssetRef::new(kind, id.clone()))
-            .map_or_else(|| id.to_string(), |a| a.name().to_owned())
+            .resolve(&AssetRef::new(kind, id.clone()))
+            .map_or_else(
+                || id.to_string(),
+                |r| ctx.library_name(r.layer, id.as_str(), r.doc.name()),
+            )
     };
     let mut rows = Vec::new();
     outcome.line(ctx.i18n.suggest_status(ctx.lang, &suggestions));

@@ -4,6 +4,7 @@
 //! entries a tab shows and in which order, the id of a copy, what applying an asset changes, and
 //! the fields of the editor.
 
+use crate::texts::Texts;
 use serde_json::{Map, Value, json};
 use spork_model::common::{EntityPath, PropertyPath};
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, LayoutId, PartId, ProductId};
@@ -112,6 +113,12 @@ pub struct Filter {
     pub favourites: bool,
 }
 
+/// The name of the entry as the interface shows it: a built-in one in the interface language.
+#[must_use]
+pub fn shown_name(texts: &Texts, item: &AssetInfo) -> String {
+    texts.library_name(item.layer, item.reference.id.as_str(), &item.name)
+}
+
 /// Whether the asset is a favourite (in any of its layers).
 #[must_use]
 pub fn is_favourite(favourites: &[AssetRef], reference: &AssetRef) -> bool {
@@ -125,6 +132,7 @@ pub fn entries<'a>(
     items: &'a [AssetInfo],
     favourites: &[AssetRef],
     filter: &Filter,
+    texts: &Texts,
 ) -> Vec<&'a AssetInfo> {
     let query = filter.query.trim().to_lowercase();
     let passing: Vec<&AssetInfo> = items
@@ -134,6 +142,7 @@ pub fn entries<'a>(
             query.is_empty()
                 || item.reference.id.as_str().to_lowercase().contains(&query)
                 || item.name.to_lowercase().contains(&query)
+                || shown_name(texts, item).to_lowercase().contains(&query)
         })
         .filter(|item| !filter.favourites || is_favourite(favourites, &item.reference))
         .collect();

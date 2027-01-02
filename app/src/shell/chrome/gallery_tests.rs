@@ -87,7 +87,7 @@ fn the_gallery_makes_a_new_job_with_the_values_of_its_form() {
     // The tab Vorlagen is the chosen one.
     let tab = h.get_by_role_and_label(Role::Tab, "Templates");
     assert_eq!(tab.accesskit_node().is_selected(), Some(true));
-    button(&mut h, "Buch Klebebindung");
+    button(&mut h, "Perfect-bound book");
     // The form has the parameters of the template with their defaults.
     for label in ["Endformat", "Druckbogen", "Beschnitt", "Markensatz"] {
         assert!(h.query_by_label(label).is_some(), "no field {label:?}");
@@ -138,7 +138,7 @@ fn the_gallery_makes_a_new_job_with_the_values_of_its_form() {
 #[test]
 fn a_value_out_of_its_limits_stays_at_the_form() {
     let (mut h, probe) = gallery("file.new_from_template");
-    button(&mut h, "Buch Klebebindung");
+    button(&mut h, "Perfect-bound book");
     type_into(&mut h, "Beschnitt", "12mm");
     probe.clear();
     button(&mut h, "Create job");
@@ -154,7 +154,7 @@ fn a_value_out_of_its_limits_stays_at_the_form() {
 #[test]
 fn the_gallery_applies_a_template_to_the_active_job() {
     let (mut h, probe) = gallery("job.apply_template");
-    button(&mut h, "Buch Klebebindung");
+    button(&mut h, "Perfect-bound book");
     probe.clear();
     button(&mut h, "Apply to this job");
     let sent: Vec<Request> = probe
@@ -172,7 +172,7 @@ fn the_gallery_applies_a_template_to_the_active_job() {
 /// The revision of the document the recorded `instantiate_template` answers with.
 const MADE_AT: u64 = 7;
 
-/// The shell of the recording `library` after "Apply to this job" with "Buch Klebebindung", a
+/// The shell of the recording `library` after "Apply to this job" with "Perfect-bound book", a
 /// parameter shared on the old job beforehand; the session refuses the `begin_tx` unless
 /// `accepted`. Also the job the session made.
 fn applying(accepted: bool) -> (Harness<'static, Shell>, Probe, Box<spork_model::Job>) {
@@ -249,7 +249,7 @@ fn applying(accepted: bool) -> (Harness<'static, Shell>, Probe, Box<spork_model:
     h.state_mut()
         .run(&ctx, &Invocation::new("job.apply_template"));
     h.run_steps(12);
-    button(&mut h, "Buch Klebebindung");
+    button(&mut h, "Perfect-bound book");
     probe.clear();
     if !accepted {
         probe.refuse_begin_tx();
@@ -443,7 +443,7 @@ fn the_tab_vorlagen_shows_the_cards_of_the_library() {
     h.run_steps(10);
     h.get_by_role_and_label(Role::Tab, "Templates").click();
     h.run_steps(10);
-    for name in ["Buch Klebebindung", "Falzflyer", "Vierfach einseitig"] {
+    for name in ["Perfect-bound book", "Folded flyer", "Step & repeat n-up"] {
         assert!(
             h.query_by_role_and_label(Role::Button, name).is_some(),
             "no card {name:?}"

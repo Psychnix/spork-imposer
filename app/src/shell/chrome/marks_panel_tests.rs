@@ -132,8 +132,8 @@ fn marks_list_groups() {
             "Mark set Offset, 10 marks",
             "Auftragszeile, Text, enabled",
             "Passkreuz, Registration marks, enabled",
-            "Mittenmarke, Centre marks, disabled",
-            "Schnittmarken, Crop marks, enabled",
+            "Centre mark, Centre marks, disabled",
+            "Crop marks, Crop marks, enabled",
         ]
     );
     h.get_by_label("Above the content (3)");
@@ -165,7 +165,7 @@ fn toggle_enabled() {
     assert!(if_revision.is_some(), "the write names the revision it saw");
     // And the same for a mark that is off: it comes on.
     probe.clear();
-    focus(&mut h, "Mittenmarke");
+    focus(&mut h, "Centre mark");
     h.key_press(Key::Space);
     h.run_steps(4);
     let sent = commands(&probe);
@@ -628,10 +628,10 @@ fn the_keyboard_scrolls_the_list_to_the_row_it_moves_to() {
     };
     let shown = rows(&h);
     assert!(
-        shown.last().is_some_and(|l| l.starts_with("Schnittmarken")),
+        shown.last().is_some_and(|l| l.starts_with("Crop marks")),
         "{shown:?}"
     );
-    assert_eq!(focused_row(&h), ["Schnittmarken, Crop marks, enabled"]);
+    assert_eq!(focused_row(&h), ["Crop marks, Crop marks, enabled"]);
     // And back to the first row.
     h.key_press(Key::Home);
     h.run_steps(12);

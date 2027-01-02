@@ -666,15 +666,16 @@ pub(crate) fn template_rows(
                     template.clone()
                 }
             },
-            |info| info.name.clone(),
+            |info| texts.library_name(info.layer, info.id.as_str(), &info.name),
         );
         egui::ComboBox::from_id_salt((salt, "template"))
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for info in templates.unwrap_or_default() {
                     let id = info.id.to_string();
+                    let name = texts.library_name(info.layer, &id, &info.name);
                     if ui
-                        .selectable_label(*template == id, &info.name)
+                        .selectable_label(*template == id, name)
                         .on_hover_text(&id)
                         .clicked()
                     {

@@ -545,7 +545,16 @@ fn test_sheet(
     press_id: &spork_model::AssetId,
     press: Option<&Press>,
 ) {
-    let name = press.map_or_else(|| press_id.to_string(), |p| p.name.clone());
+    // A copy in the job keeps its name; the library's is shown in the interface language.
+    let name = press.map_or_else(
+        || press_id.to_string(),
+        |p| match library_press(cx.env, press_id) {
+            Some((_, layer)) if !cx.job.overrides.presses.contains_key(press_id) => {
+                cx.env.texts.library_name(layer, press_id.as_str(), &p.name)
+            }
+            _ => p.name.clone(),
+        },
+    );
     ui.label(
         cx.env
             .texts

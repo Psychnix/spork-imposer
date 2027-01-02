@@ -699,7 +699,7 @@ fn lists_of(
             .filter(|asset| !asset.hidden)
             .map(|asset| AssetItem {
                 id: asset.reference.id.as_str().to_owned(),
-                name: asset.name.clone(),
+                name: crate::panels::library::model::shown_name(env.texts, asset),
                 favourite: false,
             })
             .collect()
@@ -733,7 +733,7 @@ fn extra_of(
             .assets_of(AssetKind::FoldScheme)?
             .iter()
             .find(|asset| asset.reference.id == *fold)
-            .map(|asset| asset.name.clone()),
+            .map(|asset| crate::panels::library::model::shown_name(env.texts, asset)),
         _ => None,
     });
     let layout_of_part = objects.parts.first().and_then(|&part| {
@@ -2595,7 +2595,7 @@ fn mark_lists(
                 .filter(|asset| asset.reference.id.as_str().starts_with("markset.cutter."))
                 .map(|asset| AssetItem {
                     id: asset.reference.id.as_str().to_owned(),
-                    name: asset.name.clone(),
+                    name: crate::panels::library::model::shown_name(env.texts, asset),
                     favourite: false,
                 })
                 .collect();

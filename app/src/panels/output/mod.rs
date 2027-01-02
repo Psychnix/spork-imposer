@@ -269,7 +269,7 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
         .filter(|a| !a.hidden)
         .map(|a| AssetItem {
             id: a.reference.id.as_str().to_owned(),
-            name: a.name.clone(),
+            name: crate::panels::library::model::shown_name(env.texts, a),
             favourite: false,
         })
         .collect();
@@ -278,7 +278,7 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let loaded = current.and_then(|id| loaded_profile(cx, id, out));
     // A profile that is not in the library any more is named by its id.
     let name = info
-        .map(|a| a.name.clone())
+        .map(|a| crate::panels::library::model::shown_name(env.texts, a))
         .or_else(|| current.map(|id| format!("⚠ {}", id.as_str())));
     let changed = loaded.is_some_and(|p| model::changed(cx.job, p));
     let writable = info.is_some_and(|a| {

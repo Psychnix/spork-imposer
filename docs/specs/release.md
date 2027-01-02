@@ -107,7 +107,7 @@
 
 ## 9. Translation
 - **Completeness in CI:** the existing test `languages_have_the_same_messages_and_variables` is extended: the same attributes per message, no empty values, no English value equal to its German one except a list of allowed words (names, units, codes).
-- **Built-in library names:** the built-in assets (presets, papers, presses, marks, mark sets, templates, fold schemes) keep their German `name` in the file; the app and the CLI show the Fluent message `library-<asset id>` of the current language when it exists, else the name from the file. User assets keep their own names. No change in `spork-model`.
+- **Built-in library names:** the built-in assets (presets, papers, presses, marks, mark sets, templates, fold schemes) keep their German `name` in the file; the app and the CLI show the Fluent message of the current language when it exists, else the name from the file. The message id is `library-` and the asset id with every character outside `A–Z a–z 0–9 - _` replaced by `-`, because Fluent ids cannot hold dots (`mark.bleed` → `library-mark-bleed`). User assets and marks copied into a job keep their own names; the JSON output of the CLI keeps the name from the file. No change in `spork-model`.
 - **Viewer:** the hard-coded German start error of the viewer gets a message in both languages.
 - **Weblate:** `docs/dev/translation.md` describes the components (one per `.ftl` file, file mask `resources/i18n/*/<file>.ftl`, base language German), the workflow (Weblate commits to a branch, a PR per batch) and the rule of chapter 11 (a language ships at 90 % translated and reviewed). Setting up the Weblate project needs the owner's account.
 

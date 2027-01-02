@@ -113,7 +113,11 @@ impl<'a> ListSource<'a> {
                         .iter()
                         .filter(|a| !a.hidden)
                         .map(|a| ListItem {
-                            label: a.name.clone(),
+                            label: self.texts.library_name(
+                                a.layer,
+                                a.reference.id.as_str(),
+                                &a.name,
+                            ),
                             args: json!({ "format": a.reference.id.as_str() }),
                             checked: false,
                         })

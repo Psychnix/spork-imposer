@@ -156,6 +156,8 @@ struct Case<'a> {
     digest_stdout: bool,
     /// The program needs PDFium and the render worker.
     render: bool,
+    /// The language of the run.
+    lang: &'a str,
 }
 
 impl<'a> Case<'a> {
@@ -167,6 +169,7 @@ impl<'a> Case<'a> {
             code: 0,
             digest_stdout: false,
             render: false,
+            lang: "de",
         }
     }
 
@@ -230,7 +233,7 @@ fn execute(case: &Case<'_>) -> Option<Value> {
     let mut command = spork();
     command
         .current_dir(&dir)
-        .args(["--now", NOW, "--no-user-library", "--lang", "de"])
+        .args(["--now", NOW, "--no-user-library", "--lang", case.lang])
         .args(&case.args);
     if let Some((worker, library)) = &render_vars {
         command
@@ -1077,6 +1080,14 @@ fn library_list_import_export() {
         "library-list-text",
         &["library", "list", "--kind", "template"],
     ));
+    // Built-in names in the language of the run (release.md 9).
+    golden(&Case {
+        lang: "en",
+        ..Case::new(
+            "library-list-text-en",
+            &["library", "list", "--kind", "template"],
+        )
+    });
     golden(&Case::new(
         "library-export",
         &[
