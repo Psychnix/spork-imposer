@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Bug report
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Security problems go to the private channel in SECURITY.md, not here.
+        Please attach only files you may share, and no customer data.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown by `spork --version` and in the About dialog of the app.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the program
+      options: [Desktop app, Command line, Hot folder service, Notification area, Installer, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open … 2. Choose … 3. Export …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        **Diagnostic package:** Help › Create diagnostic package writes a ZIP with logs and system information but without your jobs or PDFs.
+        Look through it before you attach it.
