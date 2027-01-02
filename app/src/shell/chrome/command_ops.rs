@@ -571,10 +571,30 @@ fn part_requests(
     ))
 }
 
-/// The command line that writes the output of this job (`automation.copy_cli`).
-fn cli_line(job: &str, dir: &str, windows: bool) -> String {
-    let quoted = |path: &str| crate::automation::cli::quote(path, windows);
-    format!("spork impose {} -o {}", quoted(job), quoted(dir))
+/// Who writes the output and in which language, as the export of the session passes it to the
+/// program (`spork_session::ProcessWorkers`): the same values give the same bytes (plan 8.2).
+struct Writer<'a> {
+    user: &'a str,
+    host: &'a str,
+    lang: Option<&'a str>,
+}
+
+/// The command line that writes the output of this job (`automation.copy_cli`). With
+/// `SOURCE_DATE_EPOCH` set to the time of an export of the app, it writes the same bytes
+/// (`crates/spork-cli/tests/gui_cli.rs`).
+fn cli_line(job: &str, dir: &str, writer: &Writer<'_>, windows: bool) -> String {
+    let quoted = |text: &str| crate::automation::cli::quote(text, windows);
+    let mut line = format!("spork impose {} -o {}", quoted(job), quoted(dir));
+    if let Some(lang) = writer.lang {
+        line.push_str(&format!(" --lang {lang}"));
+    }
+    if !writer.user.is_empty() {
+        line.push_str(&format!(" --user {}", quoted(writer.user)));
+    }
+    if !writer.host.is_empty() {
+        line.push_str(&format!(" --host {}", quoted(writer.host)));
+    }
+    line
 }
 
 /// The extension of the file of a data export.
@@ -1001,7 +1021,23 @@ impl Shell {
         let (Some(path), Some(dir)) = (path, self.target_dir(doc)) else {
             return;
         };
-        ctx.copy_text(cli_line(&path, &dir, cfg!(windows)));
+        // The identity and the language the session gives its exports (`shell::connect`).
+        let (user, host) = (crate::platform::user_name(), crate::platform::host_name());
+        let lang = self
+            .connection
+            .state()
+            .settings
+            .language
+            .map(|language| match language {
+                spork_session::Language::De => "de",
+                spork_session::Language::En => "en",
+            });
+        let writer = Writer {
+            user: &user,
+            host: &host,
+            lang,
+        };
+        ctx.copy_text(cli_line(&path, &dir, &writer, cfg!(windows)));
         let text = self.texts.get("ui-cli-copied");
         self.toasts.push(ToastKind::Success, text, None);
     }
@@ -1052,24 +1088,60 @@ mod tests {
 
     #[test]
     fn the_command_line_quotes_the_paths_for_the_system() {
+        let nobody = Writer {
+            user: "",
+            host: "",
+            lang: None,
+        };
         assert_eq!(
-            cli_line("/a b/$x.spork", "/out", false),
+            cli_line("/a b/$x.spork", "/out", &nobody, false),
             r#"spork impose "/a b/\$x.spork" -o "/out""#
         );
         assert_eq!(
-            cli_line(r"C:\a b\x.spork", r"C:\out", true),
+            cli_line(r"C:\a b\x.spork", r"C:\out", &nobody, true),
             r#"spork impose "C:\a b\x.spork" -o "C:\out""#
+        );
+    }
+
+    #[test]
+    fn the_command_line_carries_user_host_and_language_of_the_export() {
+        let writer = Writer {
+            user: "Setzerei",
+            host: "vorstufe 1",
+            lang: Some("de"),
+        };
+        assert_eq!(
+            cli_line("/j.spork", "/out", &writer, false),
+            r#"spork impose "/j.spork" -o "/out" --lang de --user "Setzerei" --host "vorstufe 1""#
         );
     }
 
     #[test]
     fn a_folder_that_ends_in_a_backslash_keeps_its_closing_quote() {
         assert_eq!(
-            cli_line(r"C:\x.spork", "C:\\", true),
+            cli_line(
+                r"C:\x.spork",
+                "C:\\",
+                &Writer {
+                    user: "",
+                    host: "",
+                    lang: None
+                },
+                true
+            ),
             r#"spork impose "C:\x.spork" -o "C:\\""#
         );
         assert_eq!(
-            cli_line("/x.spork", "/", false),
+            cli_line(
+                "/x.spork",
+                "/",
+                &Writer {
+                    user: "",
+                    host: "",
+                    lang: None
+                },
+                false
+            ),
             r#"spork impose "/x.spork" -o "/""#
         );
     }

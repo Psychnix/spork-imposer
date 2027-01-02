@@ -213,7 +213,7 @@
     - [x] M12d1 Steuerung der Laufzeit: Schnittstelle `AutomationClient` im Prozess mit allen Methoden aus 10.1 (Status, Aufträge, Pausieren, Abbrechen, Erneut versuchen, Nachaktionen erneut, Konfiguration lesen, prüfen und speichern mit Neuladen, Testlauf, Benachrichtigungen), ohne Transport.
     - [x] M12d2 IPC: JSON-RPC je Zeile über Unix-Socket und Named Pipe mit Zugriffsschutz, `hello` mit Versionsprüfung, `spork-hotfolderd run|status`, `spork hotfolder run`, Dienstprotokoll `service.log`. Test Nr. 16.
     - [x] M12d3 Dienste: `spork-hotfolderd service install|uninstall|start|stop` für den Windows-Dienst, Units für systemd, plist für launchd, Installationsdoku je System (Windows zuerst).
-  - [ ] M12e Oberfläche: Arbeitsbereich Automatisierung (12.1 bis 12.6), Statusleiste (11.1), „Im Programm ausführen“, Infobereich `spork-hotfolderd tray` (11.2), Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Test Nr. 19. Teile, ein PR je Teil:
+  - [x] M12e Oberfläche: Arbeitsbereich Automatisierung (12.1 bis 12.6), Statusleiste (11.1), „Im Programm ausführen“, Infobereich `spork-hotfolderd tray` (11.2), Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Test Nr. 19. Teile, ein PR je Teil:
     - [x] M12e1 Verbindung: die App verbindet sich mit dem Dienst (erst Adresse des Dienstes, dann die des Benutzers, alle 10 s erneut), Benachrichtigungen, Statusleiste „Hotfolder ●“ mit vier Zuständen und Klick zum Arbeitsbereich (11.1), Dienst starten/stoppen je System (9.3), „Im Programm ausführen“ mit der Laufzeit im Prozess (9.2).
     - [x] M12e2 Hotfolder-Liste, Warteschlange, Protokoll mit Filter, Details und Statistik (12.1, 12.3, 12.4, 12.6).
     - [x] M12e3 in zwei Teilen, je ein PR:
@@ -222,8 +222,8 @@
     - [x] M12e4 Infobereich `spork-hotfolderd tray` mit Autostart und Benachrichtigung (11.2), in zwei Teilen:
       - [x] M12e4a Programm im Infobereich: Symbol mit vier Zuständen, Tooltip, Menü, „Alle anhalten“/„Alle fortsetzen“, Protokollordner, Benachrichtigung bei neuem Fehler, „Spork Imposer öffnen“ über `spork-app --workspace automation` (auch an eine laufende App).
       - [x] M12e4b Autostart (Windows `Run`, macOS LaunchAgent, Linux XDG-Autostart) und die Einstellungen Autostart und Benachrichtigungen im Arbeitsbereich Automatisierung, Benutzerdoku.
-    - [ ] M12e5 Test Nr. 19 mit Bild-Snapshots, Gleichwertigkeit GUI und CLI (8.2), Abnahme M12.
-- **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.
+    - [x] M12e5 Test Nr. 19 mit Bild-Snapshots, Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Der Nachweis zu 8.2 fand eine Lücke: dem kopierten Aufruf fehlten `--user`, `--host` und `--lang` des Exports; jetzt enthält er sie. (2027-01-01)
+- **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS. Erfüllt am 2027-01-01: Tests Nr. 1 bis 18 in `crates/spork-cli/tests/hotfolder.rs` (Stabilität 1, Fehlerpfad 6, Verkettung 9, Parallelität 10, Symlink und Traversal 11), Test Nr. 19 in der App mit Bild-Snapshots, Gleichwertigkeit GUI und CLI in `crates/spork-cli/tests/gui_cli.rs`; Installationsdoku je System in `docs/user/hotfolder-service.md`.
 
 ### M13 – Packaging, Doku, Übersetzung `[SONNET]` · M
 - **Kontext-Einstieg:** `00-index`, `09-qualitaet` (9.5, 9.7), `11-open-source`.

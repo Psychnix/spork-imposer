@@ -426,10 +426,20 @@ fn the_command_line_is_copied_and_the_schema_written() {
     let ctx = h.ctx.clone();
     h.state_mut()
         .run(&ctx, &Invocation::new("automation.copy_cli"));
-    assert_eq!(
-        copied(&mut h).as_deref(),
-        Some(r#"spork impose "/jobs/booklet.spork" -o "/jobs""#)
-    );
+    // With the user and the host the export of the app writes into the marks (plan 8.2).
+    let mut line = r#"spork impose "/jobs/booklet.spork" -o "/jobs""#.to_owned();
+    for (flag, value) in [
+        ("user", crate::platform::user_name()),
+        ("host", crate::platform::host_name()),
+    ] {
+        if !value.is_empty() {
+            line.push_str(&format!(
+                " --{flag} {}",
+                crate::automation::cli::quote(&value, cfg!(windows))
+            ));
+        }
+    }
+    assert_eq!(copied(&mut h), Some(line));
     let dir = tempfile::tempdir().expect("a folder");
     let file = dir.path().join("job.json");
     h.state().files.script.answer(file.to_str());

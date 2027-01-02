@@ -2946,6 +2946,8 @@ pub use other_windows::Plan;
 #[cfg(test)]
 mod access_tests;
 #[cfg(test)]
+mod automation_live_tests;
+#[cfg(test)]
 mod automation_tests;
 #[cfg(test)]
 mod canvas_tests;
