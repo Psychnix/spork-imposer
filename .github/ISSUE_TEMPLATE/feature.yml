@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Feature request
+description: Describe a need as a requirement.
+labels: ["enhancement", "needs-spec"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the work you want to do, not another program's function.
+        A good request names the work step, what goes in, what should come out and how to check it.
+  - type: textarea
+    id: step
+    attributes:
+      label: Work step
+      description: What are you doing when you need this?
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input
+      description: Files, settings or data you start from.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: How to check it
+      description: A concrete case that shows the feature works.

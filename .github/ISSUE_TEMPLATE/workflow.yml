@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Print shop workflow
+description: Tell us how a job goes through your print shop, so we can check that Spork Imposer fits it.
+labels: ["workflow"]
+body:
+  - type: textarea
+    id: product
+    attributes:
+      label: Product
+      description: For example a saddle-stitched A5 brochure, business cards, a folded flyer.
+    validations:
+      required: true
+  - type: textarea
+    id: press
+    attributes:
+      label: Press, sheet and finishing
+      description: Press and sheet size, sides, folding machine, cutter, binding.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps from the customer's PDF to the finished product
+    validations:
+      required: true
+  - type: textarea
+    id: outputs
+    attributes:
+      label: Files the press or finishing needs
+      description: For example a PDF per sheet, JDF, CIP3 PPF, cutting data.
+  - type: textarea
+    id: gaps
+    attributes:
+      label: Where Spork Imposer does not fit yet

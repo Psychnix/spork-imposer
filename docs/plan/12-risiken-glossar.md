@@ -305,3 +305,8 @@
 | Schnittbild | Cut diagram | Zeichnung eines Bogens mit den nummerierten Schnitten in ihrer Reihenfolge |
 | Schlüsselbund | Key store | Der Speicher des Betriebssystems für Kennwörter; dort kann Spork Imposer das Passwort einer geschützten Quelle ablegen, im Auftrag steht nur der Verweis |
 | Geschützte Quelle | Protected source | PDF-Datei, die sich nur mit einem Passwort öffnen lässt; das Passwort gilt für die Sitzung oder liegt im Schlüsselbund, nie im Auftrag |
+| Update-Prüfung | Update check | Abfrage, ob es eine neuere Version gibt; nur eingeschaltet oder auf Wunsch, lädt und installiert nichts selbst |
+| Update-Manifest | Update manifest | Kleine, signierte Datei eines Release mit Version, Kanal und Adressen; die Update-Prüfung liest nur sie |
+| Update-Kanal | Update channel | „Stabil“ oder „Beta“: welche Versionen die Update-Prüfung meldet |
+| Installationsprogramm | Installer | Paket, das Spork Imposer auf einem System einrichtet und wieder entfernt (NSIS, MSI, DMG, deb, rpm, AppImage) |
+| Software-Stückliste | Software bill of materials (SBOM) | Maschinenlesbare Liste aller Bestandteile eines Programms mit Versionen und Lizenzen |
