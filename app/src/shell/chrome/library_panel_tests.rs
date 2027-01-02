@@ -102,7 +102,7 @@ fn toast_texts(h: &Harness<'static, Shell>) -> Vec<String> {
 }
 
 const OWN: &str = "Mein Bilderdruck 135 g/m², Paper, User";
-const HIDDEN: &str = "Bilderdruck gestrichen 135 g/m², Paper, Built-in, hidden";
+const HIDDEN: &str = "Coated paper, 135 g/m², Paper, Built-in, hidden";
 const PRESS: &str = "Offset 50 × 70, Press, Built-in";
 
 #[test]
@@ -119,7 +119,7 @@ fn the_entries_come_in_the_order_of_the_session_with_the_hidden_built_in_one() {
     assert!(own < hidden, "{names:?}");
     // The other built-in papers are not hidden.
     assert!(
-        names.contains(&"Bilderdruck gestrichen 100 g/m², Paper, Built-in".to_owned()),
+        names.contains(&"Coated paper, 100 g/m², Paper, Built-in".to_owned()),
         "{names:?}"
     );
 }
@@ -128,7 +128,7 @@ fn the_entries_come_in_the_order_of_the_session_with_the_hidden_built_in_one() {
 fn a_copy_of_a_built_in_paper_goes_into_the_user_layer_with_its_own_id() {
     let (mut h, probe) = library();
     tab(&mut h, "Papers");
-    choose(&mut h, "Bilderdruck gestrichen 100 g/m², Paper, Built-in");
+    choose(&mut h, "Coated paper, 100 g/m², Paper, Built-in");
     probe.clear();
     button(&mut h, "Duplicate");
     let saved: Vec<(Asset, LibraryLayer)> = probe
@@ -150,9 +150,9 @@ fn a_copy_of_a_built_in_paper_goes_into_the_user_layer_with_its_own_id() {
             AssetId::new("paper.coated-100-kopie").expect("id")
         )
     );
-    assert_eq!(asset.name(), "Bilderdruck gestrichen 100 g/m² (copy)");
+    assert_eq!(asset.name(), "Coated paper, 100 g/m² (copy)");
     // The copy opens in the editor.
-    h.get_by_label("Edit Bilderdruck gestrichen 100 g/m² (copy)");
+    h.get_by_label("Edit Coated paper, 100 g/m² (copy)");
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn a_deletion_asks_once_and_only_the_answer_deletes() {
     // The toast names the entry that applies now.
     assert!(
         toast_texts(&h).contains(
-            &"Deleted Mein Bilderdruck 135 g/m²; Bilderdruck gestrichen 135 g/m² (Built-in) \
+            &"Deleted Mein Bilderdruck 135 g/m²; Coated paper, 135 g/m² (Built-in) \
               applies now."
                 .to_owned()
         ),
@@ -326,7 +326,7 @@ fn the_star_makes_an_entry_a_favourite_that_comes_first() {
     let (mut h, probe) = library();
     tab(&mut h, "Papers");
     probe.clear();
-    h.get_by_role_and_label(Role::CheckBox, "Favourite: Bilderdruck gestrichen 100 g/m²")
+    h.get_by_role_and_label(Role::CheckBox, "Favourite: Coated paper, 100 g/m²")
         .click();
     h.run_steps(10);
     let favourites: Vec<Vec<AssetRef>> = probe
@@ -345,7 +345,7 @@ fn the_star_makes_an_entry_a_favourite_that_comes_first() {
     let names = entries(&h, "Paper");
     assert_eq!(
         names.first().map(String::as_str),
-        Some("Bilderdruck gestrichen 100 g/m², Paper, Built-in, Favourite"),
+        Some("Coated paper, 100 g/m², Paper, Built-in, Favourite"),
         "{names:?}"
     );
 }
@@ -380,7 +380,7 @@ fn a_fold_scheme_without_a_folded_product_or_signature_is_not_applicable_here() 
             items: vec![AssetInfo {
                 reference: reference.clone(),
                 layer: LibraryLayer::Builtin,
-                name: name.clone(),
+                name,
                 hidden: false,
                 writable: false,
             }],
@@ -397,7 +397,7 @@ fn a_fold_scheme_without_a_folded_product_or_signature_is_not_applicable_here() 
     });
     let (mut h, probe) = on_library(rec);
     tab(&mut h, "Fold schemes");
-    choose(&mut h, &format!("{name}, Fold scheme, Built-in"));
+    choose(&mut h, "Cross fold, 16 pages, Fold scheme, Built-in");
     probe.clear();
     button(&mut h, "Apply");
     h.get_by_label("Not applicable here.");
@@ -527,7 +527,7 @@ fn a_copy_that_waits_for_its_asset_is_dropped_when_the_tab_changes() {
     let (mut h, probe) = library();
     tab(&mut h, "Papers");
     probe.hold_assets(true);
-    choose(&mut h, "Bilderdruck gestrichen 100 g/m², Paper, Built-in");
+    choose(&mut h, "Coated paper, 100 g/m², Paper, Built-in");
     probe.clear();
     button(&mut h, "Duplicate");
     tab(&mut h, "Presses");
@@ -643,10 +643,7 @@ fn drags(h: &mut Harness<'static, Shell>, name: &str) -> bool {
 fn a_hidden_entry_cannot_be_dragged() {
     let (mut h, _probe) = library();
     tab(&mut h, "Papers");
-    assert!(drags(
-        &mut h,
-        "Bilderdruck gestrichen 100 g/m², Paper, Built-in"
-    ));
+    assert!(drags(&mut h, "Coated paper, 100 g/m², Paper, Built-in"));
     assert!(!drags(&mut h, HIDDEN));
 }
 

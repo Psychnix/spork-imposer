@@ -217,13 +217,13 @@ fn catalog_filter_shows_only_schemes_of_the_chosen_page_count() {
     click(&mut h, Role::ComboBox, "Pages");
     click(&mut h, Role::Button, "16");
     let rows = catalog(&h);
-    assert_eq!(rows, ["Kreuzfalz 16-seitig"], "{rows:?}");
+    assert_eq!(rows, ["Cross fold, 16 pages"], "{rows:?}");
 }
 
 #[test]
 fn apply_scheme_sets_the_scheme_of_the_layout() {
     let (mut h, probe) = on_folds(booklet_on("fold.cross-8"));
-    click(&mut h, Role::Button, "Kreuzfalz 16-seitig");
+    click(&mut h, Role::Button, "Cross fold, 16 pages");
     probe.clear();
     click(&mut h, Role::Button, "Apply");
     let sent = set_properties(&probe);
@@ -236,7 +236,7 @@ fn apply_scheme_sets_the_scheme_of_the_layout() {
 
 #[test]
 fn first_edit_copies_the_library_scheme_into_the_job_and_points_the_layout_at_it() {
-    let rec = answering_edit(booklet_on("fold.cross-16"), "Kreuzfalz 16-seitig (job)");
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Cross fold, 16 pages (job)");
     let (mut h, probe) = on_folds(rec);
     probe.clear();
     let group = h.get_by_role_and_label(Role::Group, "Fold 1");
@@ -265,7 +265,7 @@ fn first_edit_copies_the_library_scheme_into_the_job_and_points_the_layout_at_it
     );
     let copy: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
     assert_eq!(copy.id.as_str(), "job.fold.cross-16");
-    assert_eq!(copy.name, "Kreuzfalz 16-seitig (job)");
+    assert_eq!(copy.name, "Cross fold, 16 pages (job)");
     assert_eq!(
         copy.folds[0].direction,
         spork_model::marks::FoldDirection::Over
@@ -275,12 +275,12 @@ fn first_edit_copies_the_library_scheme_into_the_job_and_points_the_layout_at_it
 
 #[test]
 fn edit_after_the_copy_arrived_changes_the_copy_and_makes_no_second_one() {
-    let rec = answering_edit(booklet_on("fold.cross-16"), "Kreuzfalz 16-seitig (job)");
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Cross fold, 16 pages (job)");
     let mut job = None;
     let rec = with_job(rec, |j| job = Some(j.clone()));
     let (mut h, probe) = on_folds(rec);
     // The library scheme is chosen in the catalog, then changed: the job gets a copy.
-    click(&mut h, Role::Button, "● Kreuzfalz 16-seitig");
+    click(&mut h, Role::Button, "● Cross fold, 16 pages");
     open_direction(&mut h);
     click(&mut h, Role::Button, "valley fold");
     let sent = set_properties(&probe);
@@ -321,13 +321,13 @@ fn edit_after_the_copy_arrived_changes_the_copy_and_makes_no_second_one() {
 fn second_edit_changes_the_copy_in_the_job_in_place() {
     let mut copy = builtin("fold.cross-16");
     copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
-    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    copy.name = "Cross fold, 16 pages (job)".to_owned();
     let rec = with_job(booklet_on("job.fold.cross-16"), |job| {
         job.overrides
             .fold_schemes
             .insert(copy.id.clone(), copy.clone());
     });
-    let rec = answering_edit(rec, "Kreuzfalz 16-seitig (job)");
+    let rec = answering_edit(rec, "Cross fold, 16 pages (job)");
     let (mut h, probe) = on_folds(rec);
     probe.clear();
     let group = h.get_by_role_and_label(Role::Group, "Fold 1");
@@ -382,7 +382,7 @@ fn folded_product_in_the_selection_is_the_target() {
         &[SelectionItem::Product { id: product }],
     );
     let (mut h, probe) = on_folds(rec);
-    click(&mut h, Role::Button, "Altarfalz 8-seitig");
+    click(&mut h, Role::Button, "Gate fold, 8 pages");
     probe.clear();
     click(&mut h, Role::Button, "Apply");
     let sent = set_properties(&probe);
@@ -552,7 +552,7 @@ fn a_rename_as_the_first_edit_names_the_copy() {
 fn the_save_page_closes_when_another_scheme_is_shown() {
     let mut copy = builtin("fold.cross-16");
     copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
-    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    copy.name = "Cross fold, 16 pages (job)".to_owned();
     let rec = with_job(booklet_on("job.fold.cross-16"), |job| {
         job.overrides
             .fold_schemes
@@ -561,7 +561,7 @@ fn the_save_page_closes_when_another_scheme_is_shown() {
     let (mut h, probe) = on_folds(rec);
     click(&mut h, Role::Button, "Save to library …");
     assert!(h.query_by_role_and_label(Role::TextInput, "ID").is_some());
-    click(&mut h, Role::Button, "Kreuzfalz 8-seitig");
+    click(&mut h, Role::Button, "Cross fold, 8 pages");
     assert!(
         h.query_by_role_and_label(Role::TextInput, "ID").is_none(),
         "the page stays open for another scheme"
@@ -575,7 +575,7 @@ fn the_save_page_closes_when_another_scheme_is_shown() {
 fn a_change_of_the_copy_after_the_save_withdraws_the_switch() {
     let mut copy = builtin("fold.cross-16");
     copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
-    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    copy.name = "Cross fold, 16 pages (job)".to_owned();
     let mut job = None;
     let rec = with_job(booklet_on("job.fold.cross-16"), |j| {
         j.overrides
@@ -630,7 +630,7 @@ fn a_change_of_the_copy_after_the_save_withdraws_the_switch() {
 fn a_first_edit_that_breaks_the_scheme_shows_the_last_valid_sheet_of_the_copy() {
     let mut job = None;
     let rec = with_job(booklet_on("fold.single-4"), |j| job = Some(j.clone()));
-    let rec = answering_edit(rec, "Einbruch 4-seitig (job)");
+    let rec = answering_edit(rec, "Single fold, 4 pages (job)");
     let (mut h, probe) = on_folds(rec);
     assert_eq!(
         h.get_by_role_and_label(Role::Table, "Flat sheet")
@@ -705,7 +705,7 @@ fn a_rename_left_by_a_click_on_a_fold_button_goes_in_one_transaction() {
 fn the_switch_is_not_offered_when_another_copy_holds_the_saved_id() {
     let mut copy = builtin("fold.cross-16");
     copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
-    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    copy.name = "Cross fold, 16 pages (job)".to_owned();
     // Another copy in the job already holds the id the save goes to.
     let mut other = builtin("fold.single-4");
     other.id = spork_model::AssetId::new("user.fold.cross-16").expect("an id");
@@ -749,7 +749,7 @@ fn the_switch_is_not_offered_when_another_copy_holds_the_saved_id() {
 
 #[test]
 fn a_position_left_by_removing_its_fold_does_not_move_the_next_fold() {
-    let rec = answering_edit(booklet_on("fold.cross-16"), "Kreuzfalz 16-seitig (job)");
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Cross fold, 16 pages (job)");
     let (mut h, probe) = on_folds(rec);
     let library = builtin("fold.cross-16");
     probe.clear();
@@ -781,13 +781,13 @@ fn a_position_left_by_removing_its_fold_does_not_move_the_next_fold() {
 fn a_position_typed_before_the_save_goes_into_the_library() {
     let mut copy = builtin("fold.cross-16");
     copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
-    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    copy.name = "Cross fold, 16 pages (job)".to_owned();
     let rec = with_job(booklet_on("job.fold.cross-16"), |j| {
         j.overrides
             .fold_schemes
             .insert(copy.id.clone(), copy.clone());
     });
-    let mut rec = answering_edit(rec, "Kreuzfalz 16-seitig (job)");
+    let mut rec = answering_edit(rec, "Cross fold, 16 pages (job)");
     let mut saved = copy.clone();
     saved.id = spork_model::AssetId::new("user.fold.cross-16").expect("an id");
     saved.folds[0].at = FoldPosition::Fraction { value: 0.25 };

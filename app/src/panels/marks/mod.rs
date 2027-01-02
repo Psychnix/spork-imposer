@@ -20,6 +20,7 @@ use egui::{
 };
 use serde_json::json;
 use spork_model::layout::Layout;
+use spork_model::marks::MarkDefRef;
 use spork_model::{AssetId, AssetKind, Issue, Job, MarkId, Severity};
 use spork_session::{DocId, Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
 
@@ -183,7 +184,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         issues: issues_of(store),
         variable: &variable,
     };
-    let rows = model::rows(&input, &|set| local.opened.contains(set));
+    let mut rows = model::rows(&input, &|set| local.opened.contains(set));
+    localize_rows(&mut rows, layout, job, env);
     let selected: BTreeSet<MarkId> = model::selected_marks(&view.selection, active)
         .into_iter()
         .collect();
@@ -212,6 +214,62 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     ctx.data_mut(|d| d.insert_temp(id, local));
 }
 
+/// Shows the built-in marks and mark sets of the library under their names in the interface
+/// language. A copy in the job keeps its name.
+fn localize_rows(rows: &mut [Row], layout: &Layout, job: &Job, env: &Env<'_>) {
+    let shown = |id: &AssetId, name: &mut String, set: bool| {
+        let (copied, reference) = if set {
+            (
+                job.overrides.mark_sets.contains_key(id),
+                StateAssets::set_ref(id),
+            )
+        } else {
+            (
+                job.overrides.mark_defs.contains_key(id),
+                StateAssets::mark_ref(id),
+            )
+        };
+        if !copied && let Some(Some((_, layer))) = env.state.asset(&reference) {
+            *name = env.texts.library_name(*layer, id.as_str(), name);
+        }
+    };
+    let mut set_marks: Option<&spork_model::library::MarkSet> = None;
+    for row in rows {
+        match row {
+            Row::Set(set) => {
+                set_marks = match job.overrides.mark_sets.get(&set.id) {
+                    Some(copy) => Some(copy),
+                    None => match env.state.asset(&StateAssets::set_ref(&set.id)) {
+                        Some(Some((spork_model::Asset::MarkSet(found), _))) => Some(found),
+                        _ => None,
+                    },
+                };
+                if !set.missing {
+                    shown(&set.id, &mut set.name, true);
+                }
+            }
+            Row::SetMark(mark) => {
+                if let Some(MarkDefRef::Library { id }) =
+                    set_marks.and_then(|s| s.marks.get(mark.index))
+                {
+                    shown(id, &mut mark.name, false);
+                }
+            }
+            Row::Mark(mark) => {
+                let inst = layout.marks.iter().find(|m| m.id == mark.id);
+                // A renamed instance keeps the name it was given.
+                if let Some(inst) = inst
+                    && let Some(id) = model::library_of(inst)
+                    && !inst.overrides.contains_key("name")
+                {
+                    shown(id, &mut mark.name, false);
+                }
+            }
+            Row::Heading(..) => {}
+        }
+    }
+}
+
 /// Asks for every asset the list names and the state does not have yet.
 fn ask_for_assets(
     layout: &Layout,
@@ -231,8 +289,8 @@ fn ask_for_assets(
             Found::Loading => out.push(Out::Library(LibraryOp::Load(StateAssets::set_ref(set)))),
             Found::Ready(found) if local.opened.contains(set) => {
                 marks.extend(found.marks.iter().filter_map(|m| match m {
-                    spork_model::marks::MarkDefRef::Library { id } => Some(id.clone()),
-                    spork_model::marks::MarkDefRef::Inline { .. } => None,
+                    MarkDefRef::Library { id } => Some(id.clone()),
+                    MarkDefRef::Inline { .. } => None,
                 }));
             }
             _ => {}
@@ -343,10 +401,11 @@ fn apply_menu(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
     }
     for set in sets {
         let applied = cx.sets.contains(&set.reference.id);
+        let name = crate::panels::library::model::shown_name(texts, set);
         let label = if applied {
-            texts.fmt("panel-marks-set-applied", &[("name", &set.name)])
+            texts.fmt("panel-marks-set-applied", &[("name", &name)])
         } else {
-            set.name.clone()
+            name
         };
         let call = Invocation::with("marks.apply_set", json!({ "set": set.reference.id }));
         let enabled = cx.writable() && !applied;

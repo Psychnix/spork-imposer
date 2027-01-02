@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use serde_json::{Map, Value, json};
 use spork_i18n::{I18n, Lang};
-use spork_library::{Library, LibraryDirs, TeamDir};
+use spork_library::{Layer, Library, LibraryDirs, TeamDir};
 use spork_model::{Issue, IssueLoc, JobStats, RenderContext, Severity, analysis::sha256_of};
 
 /// Exit code: everything fine.
@@ -243,6 +243,18 @@ impl Ctx {
     #[must_use]
     pub fn message(&self, issue: &Issue) -> String {
         self.i18n.issue(self.lang, issue)
+    }
+
+    /// The name of a library asset or template as printed: a built-in one in the language of
+    /// the run when it has a name there, any other with the name it was given.
+    #[must_use]
+    pub fn library_name(&self, layer: Layer, id: &str, name: &str) -> String {
+        if layer == Layer::Builtin
+            && let Some(local) = self.i18n.library_name(self.lang, id)
+        {
+            return local;
+        }
+        name.to_owned()
     }
 
     /// The library of the run: built-in, team folders from `--library-dir`, user folder.

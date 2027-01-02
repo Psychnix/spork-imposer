@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use spork_i18n::Lang;
 
 /// An asset of the library that ships with the program, read from its file.
 fn builtin(folder: &str, id: &str) -> Asset {
@@ -54,10 +55,15 @@ fn favourites_come_first_and_the_rest_keeps_the_order_of_the_list() {
         info(AssetKind::Paper, "paper.c", LibraryLayer::Builtin, "C"),
     ];
     let favourites = vec![items[2].reference.clone()];
-    let shown: Vec<&str> = entries(&items, &favourites, &Filter::default())
-        .iter()
-        .map(|i| i.name.as_str())
-        .collect();
+    let shown: Vec<&str> = entries(
+        &items,
+        &favourites,
+        &Filter::default(),
+        &Texts::new(Lang::En),
+    )
+    .iter()
+    .map(|i| i.name.as_str())
+    .collect();
     assert_eq!(shown, ["C", "A", "B"]);
 }
 
@@ -84,7 +90,7 @@ fn the_search_looks_at_id_and_name_and_the_layer_and_favourite_filters_narrow_it
         ),
     ];
     let names = |filter: &Filter, favourites: &[AssetRef]| -> Vec<String> {
-        entries(&items, favourites, filter)
+        entries(&items, favourites, filter, &Texts::new(Lang::En))
             .iter()
             .map(|i| i.name.clone())
             .collect()
@@ -437,4 +443,25 @@ fn the_accessible_name_lists_name_kind_layer_and_the_marks_that_apply() {
         access_name("A", "Papier", "Benutzer", None, None),
         "A, Papier, Benutzer"
     );
+}
+
+#[test]
+fn built_in_assets_are_listed_and_found_under_their_name_in_the_interface_language() {
+    let mark = |layer| info(AssetKind::MarkDef, "mark.crop", layer, "Beschnittzeichen");
+    let en = Texts::new(Lang::En);
+    let de = Texts::new(Lang::De);
+    let builtin = mark(LibraryLayer::Builtin);
+    assert_eq!(shown_name(&en, &builtin), "Crop marks");
+    assert_eq!(shown_name(&de, &builtin), "Schnittmarken");
+    let user = mark(LibraryLayer::User);
+    assert_eq!(shown_name(&en, &user), "Beschnittzeichen");
+
+    let items = [builtin, user];
+    let filter = Filter {
+        query: "crop marks".into(),
+        ..Filter::default()
+    };
+    let found = entries(&items, &[], &filter, &en);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].layer, LibraryLayer::Builtin);
 }

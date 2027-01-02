@@ -2,6 +2,7 @@
 # Spike-through viewer (M4): texts of the app. Ids start with "app-".
 
 app-title = Spork Imposer – spike-through viewer
+app-start-failed = The window could not start: { $error }
 app-open = Open PDF
 app-path-hint = Path of the PDF file or drop a file here
 app-template = Template

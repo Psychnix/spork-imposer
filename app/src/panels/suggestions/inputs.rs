@@ -108,7 +108,10 @@ fn assets(env: &Env<'_>, out: &mut Vec<Out>, kind: AssetKind) -> Vec<(AssetId, S
         Some(items) => items
             .iter()
             .filter(|item: &&AssetInfo| !item.hidden)
-            .map(|item| (item.reference.id.clone(), item.name.clone()))
+            .map(|item| {
+                let name = crate::panels::library::model::shown_name(env.texts, item);
+                (item.reference.id.clone(), name)
+            })
             .collect(),
         None => {
             out.push(Out::LoadAssets(kind));

@@ -143,6 +143,11 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         include_str!("../../../resources/i18n/de/hotfolder.ftl"),
     ),
     (
+        Lang::De,
+        "library.ftl",
+        include_str!("../../../resources/i18n/de/library.ftl"),
+    ),
+    (
         Lang::En,
         "issues.ftl",
         include_str!("../../../resources/i18n/en/issues.ftl"),
@@ -217,7 +222,27 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         "hotfolder.ftl",
         include_str!("../../../resources/i18n/en/hotfolder.ftl"),
     ),
+    (
+        Lang::En,
+        "library.ftl",
+        include_str!("../../../resources/i18n/en/library.ftl"),
+    ),
 ];
+
+/// The message id of a built-in asset's name: `library-` and the asset id, with every character
+/// that a Fluent id cannot hold (such as `.`) replaced by `-`.
+#[must_use]
+pub fn library_name_id(asset_id: &str) -> String {
+    let mut id = String::from("library-");
+    id.extend(asset_id.chars().map(|c| {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            c
+        } else {
+            '-'
+        }
+    }));
+    id
+}
 
 /// The loaded messages of all languages.
 pub struct I18n {
@@ -292,6 +317,13 @@ impl I18n {
         let mut errors = Vec::new();
         let text = bundle.format_pattern(pattern, Some(args), &mut errors);
         Some(text.into_owned())
+    }
+
+    /// The name of a built-in library asset or template in `lang`, when the language has one.
+    /// Assets of other layers keep the name they were given; their callers do not ask.
+    #[must_use]
+    pub fn library_name(&self, lang: Lang, asset_id: &str) -> Option<String> {
+        self.format(lang, &library_name_id(asset_id), &FluentArgs::new())
     }
 
     /// The text of a finding.
@@ -375,7 +407,7 @@ fn arg_value(value: &str) -> FluentValue<'static> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use spork_expr::{ErrorKind, Span};
     use spork_model::{IssueCode, IssueLoc};
@@ -423,6 +455,267 @@ mod tests {
         assert_eq!(de, en);
         let ids: BTreeSet<&String> = de.iter().map(|(id, _)| id).collect();
         assert_eq!(ids.len(), de.len(), "duplicate ids");
+    }
+
+    /// One message as written in the file: the text of its value and the names of its attributes.
+    #[derive(Debug)]
+    struct Written {
+        value: String,
+        attributes: BTreeSet<String>,
+    }
+
+    /// Every message of a language with its value text and attributes, from the raw file text.
+    fn written(lang: Lang) -> BTreeMap<String, Written> {
+        let mut out: BTreeMap<String, Written> = BTreeMap::new();
+        let mut current: Option<String> = None;
+        for &(l, _, text) in FILES {
+            if l != lang {
+                continue;
+            }
+            for line in text.lines() {
+                if line.starts_with('#') || line.trim().is_empty() {
+                    continue;
+                }
+                if !line.starts_with(' ')
+                    && let Some((id, value)) = line.split_once(" =")
+                {
+                    let message = Written {
+                        value: value.trim().to_owned(),
+                        attributes: BTreeSet::new(),
+                    };
+                    out.insert(id.to_owned(), message);
+                    current = Some(id.to_owned());
+                    continue;
+                }
+                let Some(message) = current.as_ref().and_then(|id| out.get_mut(id)) else {
+                    continue;
+                };
+                let trimmed = line.trim();
+                if let Some(attribute) = trimmed.strip_prefix('.')
+                    && let Some((name, _)) = attribute.split_once(" =")
+                {
+                    message.attributes.insert(name.to_owned());
+                } else if message.attributes.is_empty() {
+                    if !message.value.is_empty() {
+                        message.value.push(' ');
+                    }
+                    message.value.push_str(trimmed);
+                }
+            }
+        }
+        out
+    }
+
+    /// Words that are the same in German and English: names, units, codes, standards and
+    /// loanwords used in both languages. A message whose English text equals its German one
+    /// passes only if every word outside its placeables is in this list.
+    const SAME_IN_BOTH: &[&str] = &[
+        "cm",
+        "Digital",
+        "Offset",
+        "Proof",
+        "SRA",
+        "A",
+        "a",
+        "µm",
+        "Alt",
+        "ArtBox",
+        "Aztec",
+        "big",
+        "BleedBox",
+        "Block",
+        "Caches",
+        "Canvas",
+        "cip",
+        "CMYK",
+        "Code",
+        "CropBox",
+        "Data",
+        "Details",
+        "Deutsch",
+        "DeviceN",
+        "Duplex",
+        "DXF",
+        "EAN",
+        "Ellipse",
+        "endian",
+        "English",
+        "Esc",
+        "Export",
+        "Filter",
+        "Format",
+        "Front",
+        "g",
+        "Generator",
+        "github",
+        "Hand",
+        "Horizontal",
+        "ID",
+        "Imposer",
+        "info",
+        "Inspector",
+        "integration",
+        "ISO",
+        "issue",
+        "ITF",
+        "JDF",
+        "json",
+        "L",
+        "Lab",
+        "Layout",
+        "Layouts",
+        "Linear",
+        "little",
+        "M",
+        "m",
+        "Matrix",
+        "Max",
+        "MediaBox",
+        "Min",
+        "Minimal",
+        "Minus",
+        "mm",
+        "N",
+        "Name",
+        "Normal",
+        "O",
+        "ok",
+        "Orange",
+        "pages",
+        "Panel",
+        "Panels",
+        "Parameter",
+        "Pause",
+        "PDF",
+        "Plan",
+        "Plus",
+        "Position",
+        "Preset",
+        "problem",
+        "RGB",
+        "S",
+        "schema",
+        "SHA",
+        "Sidecar",
+        "Spork",
+        "Standard",
+        "Start",
+        "Suffix",
+        "SVG",
+        "System",
+        "Tab",
+        "Team",
+        "Text",
+        "TrimBox",
+        "up",
+        "UPC",
+        "Updates",
+        "UTF",
+        "version",
+        "Version",
+        "Windows",
+        "Wire",
+        "x",
+        "X",
+        "XJDF",
+        "Y",
+        "y",
+        "zip",
+        "Zoom",
+    ];
+
+    /// The words of a text outside its placeables (`{ … }`, also nested).
+    fn words_outside_placeables(text: &str) -> Vec<String> {
+        let mut depth = 0usize;
+        let mut plain = String::new();
+        for c in text.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => plain.push(c),
+                _ => plain.push(' '),
+            }
+        }
+        plain
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn languages_have_the_same_attributes_and_no_empty_or_untranslated_values() {
+        let de = written(Lang::De);
+        let en = written(Lang::En);
+        let allowed: BTreeSet<&str> = SAME_IN_BOTH.iter().copied().collect();
+        let mut problems = Vec::new();
+        for (id, german) in &de {
+            let Some(english) = en.get(id) else {
+                problems.push(format!("{id}: missing in English"));
+                continue;
+            };
+            if german.attributes != english.attributes {
+                problems.push(format!(
+                    "{id}: attributes {:?} and {:?}",
+                    german.attributes, english.attributes
+                ));
+            }
+            for (lang, message) in [(Lang::De, german), (Lang::En, english)] {
+                if message.value.is_empty() && message.attributes.is_empty() {
+                    problems.push(format!("{id}: empty in {lang}"));
+                }
+            }
+            if !english.value.is_empty() && english.value == german.value {
+                let foreign: Vec<String> = words_outside_placeables(&english.value)
+                    .into_iter()
+                    .filter(|w| !allowed.contains(w.as_str()))
+                    .collect();
+                if !foreign.is_empty() {
+                    problems.push(format!("{id}: same text in both languages ({foreign:?})"));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    #[test]
+    fn library_names_have_fluent_ids_and_fall_back_to_nothing() {
+        assert_eq!(library_name_id("mark.crop"), "library-mark-crop");
+        assert_eq!(
+            library_name_id("press.digital-33x48.3"),
+            "library-press-digital-33x48-3"
+        );
+        let i18n = I18n::new();
+        assert_eq!(
+            i18n.library_name(Lang::En, "mark.crop").as_deref(),
+            Some("Crop marks")
+        );
+        assert_eq!(
+            i18n.library_name(Lang::De, "mark.crop").as_deref(),
+            Some("Schnittmarken")
+        );
+        assert_eq!(i18n.library_name(Lang::En, "mark.mine"), None);
+    }
+
+    #[test]
+    fn the_completeness_check_catches_each_kind_of_gap() {
+        assert_eq!(
+            words_outside_placeables(
+                "Layout { $name } ({ $count -> [one] Seite *[other] Seiten })"
+            ),
+            vec!["Layout"]
+        );
+        let allowed: BTreeSet<&str> = SAME_IN_BOTH.iter().copied().collect();
+        assert!(
+            words_outside_placeables("Bogen { $n }")
+                .iter()
+                .any(|w| !allowed.contains(w.as_str()))
+        );
+        assert!(
+            words_outside_placeables("{ $w } × { $h } mm")
+                .iter()
+                .all(|w| allowed.contains(w.as_str()))
+        );
     }
 
     #[test]

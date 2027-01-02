@@ -177,6 +177,14 @@ impl Cx<'_> {
         model::scheme_of(self.job, self.rows, id)
     }
 
+    /// The name of `scheme` as the catalog shows it.
+    fn shown_name<'s>(&'s self, scheme: &'s FoldScheme) -> &'s str {
+        self.rows
+            .iter()
+            .find(|row| row.id == scheme.id)
+            .map_or(&scheme.name, |row| &row.name)
+    }
+
     /// Sends a change of the scheme `scheme` (a copy in the job, or the library's). The first
     /// change of a library scheme makes a copy: the panel shows the copy from then on, so the
     /// next change goes to it and not into a second copy.
@@ -226,7 +234,7 @@ impl Cx<'_> {
         } else {
             self.env.texts.fmt(
                 "panel-fold-editor-copy-name",
-                &[("name", scheme.name.as_str())],
+                &[("name", self.shown_name(scheme))],
             )
         };
         let chain = Out::Chain(model::edit(
@@ -291,7 +299,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             out.push(Out::LoadFoldScheme(info.reference.id.clone()));
         }
     }
-    let rows = model::rows(job, assets, |id| env.state.fold_scheme(id).flatten());
+    let mut rows = model::rows(job, assets, |id| env.state.fold_scheme(id).flatten());
+    // Built-in schemes are listed under their name in the interface language.
+    for row in &mut rows {
+        if row.layer == Layer::Builtin {
+            row.name = env
+                .texts
+                .library_name(LibraryLayer::Builtin, row.id.as_str(), &row.name);
+        }
+    }
     let view = env.state.view(doc);
     let target = model::target(
         job,
@@ -714,7 +730,7 @@ fn sheet_column(
     let scheme = scheme.clone();
     // The name gets a line of its own: a long name in a narrow column would run under the
     // buttons.
-    ui.add(egui::Label::new(egui::RichText::new(&scheme.name).strong()).truncate());
+    ui.add(egui::Label::new(egui::RichText::new(cx.shown_name(&scheme)).strong()).truncate());
     ui.horizontal_wrapped(|ui| {
         let front = cx.t("panel-fold-editor-front");
         let back = cx.t("panel-fold-editor-back");

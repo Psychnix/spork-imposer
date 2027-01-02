@@ -118,7 +118,7 @@ fn asset(
             .filter(|a: &&AssetInfo| !a.hidden)
             .map(|a| AssetItem {
                 id: a.reference.id.as_str().to_owned(),
-                name: a.name.clone(),
+                name: crate::panels::library::model::shown_name(texts, a),
                 favourite: false,
             }),
     );

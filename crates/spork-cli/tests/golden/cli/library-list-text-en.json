@@ -1,0 +1,4 @@
+{
+  "exit_code": 0,
+  "stdout": "template  template.book-perfect  Perfect-bound book  [builtin]\ntemplate  template.booklet-saddle  Saddle-stitched booklet  [builtin]\ntemplate  template.cut-stack  Cut and stack  [builtin]\ntemplate  template.flat-nup  Step & repeat n-up  [builtin]\ntemplate  template.flyer-folded  Folded flyer  [builtin]\n"
+}

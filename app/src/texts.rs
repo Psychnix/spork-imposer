@@ -6,6 +6,7 @@
 use spork_expr::ExprError;
 use spork_i18n::{I18n, Lang};
 use spork_model::Issue;
+use spork_session::LibraryLayer;
 
 /// Texts of one language.
 #[derive(Debug)]
@@ -47,6 +48,19 @@ impl Texts {
     #[must_use]
     pub fn has(&self, id: &str) -> bool {
         self.i18n.has(self.lang, id)
+    }
+
+    /// The name of a library asset or template as shown: a built-in one in the language of the
+    /// interface when that language has a name for it (`library.ftl`), any other with the name
+    /// it was given. The file keeps its own name; only the display changes.
+    #[must_use]
+    pub fn library_name(&self, layer: LibraryLayer, id: &str, name: &str) -> String {
+        if layer == LibraryLayer::Builtin
+            && let Some(local) = self.i18n.library_name(self.lang, id)
+        {
+            return local;
+        }
+        name.to_owned()
     }
 
     /// The text of an error in an expression, text template or page range.

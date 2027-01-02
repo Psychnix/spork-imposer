@@ -2,6 +2,7 @@
 # Durchstich-Viewer (M4): Texte der App. Die Ids beginnen mit „app-“.
 
 app-title = Spork Imposer – Durchstich-Viewer
+app-start-failed = Die Oberfläche konnte nicht starten: { $error }
 app-open = PDF öffnen
 app-path-hint = Pfad zur PDF-Datei oder Datei hierher ziehen
 app-template = Vorlage

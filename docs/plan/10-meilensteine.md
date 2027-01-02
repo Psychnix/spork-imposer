@@ -229,8 +229,8 @@
 - **Kontext-Einstieg:** `00-index`, `09-qualitaet` (9.5, 9.7), `11-open-source`, `docs/specs/release.md`.
 - **Aufgaben:** Installer 3 OS, Updater (opt-in), Signier-Hooks (Secrets dokumentiert), Third-Party-Notices, SBOM; Benutzerhandbuch DE/EN (mdBook, offline mitgeliefert, `F1`-Anker), Entwicklerdoku, Weblate-Konfiguration, i18n-Vollständigkeit in CI, Projektwebsite (GitHub Pages). Verteilkanäle: winget, Homebrew-Cask, Flathub.
 - **Teile** (Bestandsaufnahme 2027-01-02: `preview.yml` baut Archive ohne Installer mit `spork`, `spork-app` und Render-Worker, ohne `spork-hotfolderd` und `spork-tray`; `xtask release` und `bundle` sind Stubs; das Handbuch besteht aus Platzhalterseiten; der Update-Check ist nur eine Einstellung; `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` und Vorlagen fehlen; die Prüfung gleicher Fluent-Schlüssel gibt es, die Namen der eingebauten Bibliothek sind nur deutsch. Spec `docs/specs/release.md`, ein PR je Teil):
-  - [ ] M13a Spec `release.md`, Aufteilung, Community-Dateien und Entwicklerdoku (Spec 10).
-  - [ ] M13b Übersetzung: erweiterte Vollständigkeitsprüfung, englische Namen der eingebauten Bibliothek, Startfehler des Viewers, Weblate-Beschreibung (Spec 9).
+  - [x] M13a Spec `release.md`, Aufteilung, Community-Dateien und Entwicklerdoku (Spec 10).
+  - [x] M13b Übersetzung: erweiterte Vollständigkeitsprüfung, englische Namen der eingebauten Bibliothek, Startfehler des Viewers, Weblate-Beschreibung (Spec 9).
   - [ ] M13c Handbuch: mdBook EN und DE, Anker, `gen-help` mit mdBook, `every_help_id_resolves` Pflicht, Link-Prüfung in CI, Datenschutzkapitel (Spec 7).
   - [ ] M13d Update-Check mit signiertem Manifest, Leiste, `help.check_updates`, Kanal (Spec 6).
   - [ ] M13e Installer und `release.yml` (Spec 2 bis 5), in drei Teilen: M13e1 Workflow, Linux (AppImage, deb, rpm, Flatpak-Manifest), SBOM, Prüfsummen, Changelog, Signier-Hooks; M13e2 Windows (NSIS, MSI); M13e3 macOS (Universal-Bundle, DMG, Ereignis „Dateien öffnen“).

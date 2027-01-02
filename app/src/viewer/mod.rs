@@ -88,7 +88,8 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     if let Some(pdf) = &args.check {
         return check::run(&paths, pdf);
     }
-    let title = texts::Texts::new(args.lang).get("app-title");
+    let texts = texts::Texts::new(args.lang);
+    let title = texts.get("app-title");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(&title)
@@ -113,7 +114,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Oberfläche konnte nicht starten: {e}");
+            eprintln!(
+                "{}",
+                texts.fmt("app-start-failed", &[("error", &e.to_string())])
+            );
             ExitCode::FAILURE
         }
     }

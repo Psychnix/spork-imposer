@@ -730,7 +730,16 @@ fn usage(cx: &Cx<'_>, fields: &[String], out: &mut Vec<Out>) -> Vec<Vec<String>>
                 }
                 Found::Missing => continue,
             };
-            let mut name = super::marks::shown_name(texts, &def.name);
+            let mut name = def.name.clone();
+            // A built-in mark of the library is shown under its name in the interface language.
+            if let Some(id) = marks_model::library_of(inst)
+                && !cx.job.overrides.mark_defs.contains_key(id)
+                && !inst.overrides.contains_key("name")
+                && let Some(Some((_, layer))) = cx.env.state.asset(&StateAssets::mark_ref(id))
+            {
+                name = texts.library_name(*layer, id.as_str(), &name);
+            }
+            name = super::marks::shown_name(texts, &name);
             if many {
                 name = format!("{name} ({})", layout.name);
             }

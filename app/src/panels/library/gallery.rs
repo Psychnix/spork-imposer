@@ -224,6 +224,7 @@ fn mode_row(ui: &mut Ui, env: &Env<'_>, gallery: &mut Gallery) {
 fn card(ui: &mut Ui, env: &Env<'_>, item: &TemplateInfo, gallery: &mut Gallery) {
     let texts = env.texts;
     let chosen = gallery.chosen.as_ref() == Some(&item.id);
+    let name = texts.library_name(item.layer, item.id.as_str(), &item.name);
     let stroke = if chosen {
         Stroke::new(1.5, env.t.accent)
     } else {
@@ -243,7 +244,7 @@ fn card(ui: &mut Ui, env: &Env<'_>, item: &TemplateInfo, gallery: &mut Gallery) 
                 let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                 icons::paint(ui.painter(), rect, Icon::Assign, env.t.text_secondary);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&item.name).strong());
+                    ui.label(RichText::new(&name).strong());
                     ui.horizontal_wrapped(|ui| {
                         let small = |text: String| {
                             RichText::new(text)
@@ -268,7 +269,7 @@ fn card(ui: &mut Ui, env: &Env<'_>, item: &TemplateInfo, gallery: &mut Gallery) 
         Id::unique(("gallery-card", item.id.as_str())),
         Sense::click(),
     );
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &item.name));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
     if response.clicked() && !chosen {
         choose(gallery, item);
     }
@@ -307,7 +308,8 @@ fn form(
         return;
     };
     let busy = gallery.waiting.is_some();
-    ui.label(RichText::new(&item.name).strong());
+    let name = texts.library_name(item.layer, item.id.as_str(), &item.name);
+    ui.label(RichText::new(name).strong());
     ui.add_enabled_ui(!busy, |ui| {
         egui::Grid::new("gallery-form")
             .num_columns(2)

@@ -273,7 +273,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
     let items = items.unwrap_or_default();
     let favourites = env.state.settings.favorite_assets.clone();
-    let shown: Vec<AssetInfo> = model::entries(&items, &favourites, &local.filter)
+    let shown: Vec<AssetInfo> = model::entries(&items, &favourites, &local.filter, env.texts)
         .into_iter()
         .cloned()
         .collect();
@@ -551,8 +551,9 @@ fn entry(
     let layer = layer_text(env, item.layer);
     let favourite_text = texts.get("panel-library-favourite");
     let hidden_text = texts.get("panel-library-hidden");
+    let shown = model::shown_name(texts, item);
     let name = model::access_name(
-        &item.name,
+        &shown,
         &kind,
         &layer,
         favourite.then_some(favourite_text.as_str()),
@@ -606,12 +607,12 @@ fn entry(
             );
             let badge = galley(ui, RichText::new(badge).size(size::XS), f32::INFINITY);
             let room = ui.available_width() - badge.size().x - ui.spacing().item_spacing.x;
-            paint(ui, galley(ui, RichText::new(&item.name), room), colour);
+            paint(ui, galley(ui, RichText::new(&shown), room), colour);
             paint(ui, badge, t.text_secondary);
         });
     }
     // The star (PC2).
-    let star_text = texts.fmt("panel-library-favourite-of", &[("name", &item.name)]);
+    let star_text = texts.fmt("panel-library-favourite-of", &[("name", &shown)]);
     let star = ui.put(
         star_rect,
         egui::Button::new(
@@ -738,7 +739,7 @@ fn follow_pending(env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 return;
             };
             local.pending = None;
-            duplicate(env, &asset, items, local, out);
+            duplicate(env, &asset, item.layer, items, local, out);
         }
         Action::Edit => {
             local.pending = None;
@@ -844,6 +845,7 @@ fn apply(env: &Env<'_>, asset: &Asset, local: &mut Local, out: &mut Vec<Out>) ->
 fn duplicate(
     env: &Env<'_>,
     asset: &Asset,
+    layer: LibraryLayer,
     items: &[AssetInfo],
     local: &mut Local,
     out: &mut Vec<Out>,
@@ -851,7 +853,8 @@ fn duplicate(
     let texts = env.texts;
     let reference = asset.asset_ref();
     let id = model::copy_id(&reference.id, items);
-    let name = texts.fmt("panel-library-copy-name", &[("name", asset.name())]);
+    let shown = texts.library_name(layer, reference.id.as_str(), asset.name());
+    let name = texts.fmt("panel-library-copy-name", &[("name", &shown)]);
     let Some(copy) = model::renamed(asset, &id, &name) else {
         return;
     };
@@ -923,7 +926,7 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         .id_salt("library-details")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.label(RichText::new(&chosen.name).strong());
+            ui.label(RichText::new(model::shown_name(texts, &chosen)).strong());
             ui.colored_label(env.t.text_secondary, layer_text(env, chosen.layer));
             if let Some(text) = &local.note {
                 ui.colored_label(env.t.warning, text);
@@ -990,9 +993,9 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                         ui.colored_label(env.t.text_secondary, hidden_by(env, *layer));
                     }
                 }
-                Some(Some((asset, _))) => {
+                Some(Some((asset, layer))) => {
                     picture(ui, env, asset);
-                    values(ui, env, asset);
+                    values(ui, env, asset, *layer);
                 }
             }
         });
@@ -1068,13 +1071,14 @@ fn duplex_turn_text(env: &Env<'_>, stored: &str) -> String {
 }
 
 /// The values of the asset as they are stored, one line each.
-fn values(ui: &mut Ui, env: &Env<'_>, asset: &Asset) {
+fn values(ui: &mut Ui, env: &Env<'_>, asset: &Asset, layer: LibraryLayer) {
     egui::Grid::new("library-values")
         .num_columns(2)
         .spacing(vec2(space::S2, 2.0))
         .show(ui, |ui| {
             for (key, field) in model::fields(asset) {
                 let turn = is_duplex_turn(asset, &key);
+                let is_name = key == "name";
                 let name = if turn {
                     env.texts.get("panel-library-field-duplex-turn")
                 } else {
@@ -1083,6 +1087,10 @@ fn values(ui: &mut Ui, env: &Env<'_>, asset: &Asset) {
                 ui.colored_label(env.t.text_secondary, RichText::new(name).size(size::SM));
                 let text = match field {
                     Field::Text(word) if turn => duplex_turn_text(env, &word),
+                    Field::Text(text) if is_name => {
+                        env.texts
+                            .library_name(layer, asset.asset_ref().id.as_str(), &text)
+                    }
                     Field::Text(text) | Field::Fixed(text) => text,
                     Field::Number(n) => n.to_string(),
                     Field::Switch(b) => if b { "✓" } else { "–" }.to_owned(),
@@ -1146,12 +1154,14 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         .id_salt("library-editor")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            let shown = texts.library_name(
+                editor.layer,
+                editor.base.asset_ref().id.as_str(),
+                editor.base.name(),
+            );
             ui.label(
-                RichText::new(texts.fmt(
-                    "panel-library-editor-title",
-                    &[("name", editor.base.name())],
-                ))
-                .strong(),
+                RichText::new(texts.fmt("panel-library-editor-title", &[("name", &shown)]))
+                    .strong(),
             );
             if let Some(conflict) = editor.conflict {
                 way_out = conflict_bar(ui, env, conflict, !saving, editor.folder_gone);
@@ -1443,7 +1453,12 @@ fn confirm_reload(ctx: &egui::Context, env: &Env<'_>, local: &mut Local, out: &m
     };
     let texts = env.texts;
     let title = texts.get("panel-library-reload-title");
-    let text = texts.fmt("panel-library-reload-text", &[("name", editor.base.name())]);
+    let shown = texts.library_name(
+        editor.layer,
+        editor.base.asset_ref().id.as_str(),
+        editor.base.name(),
+    );
+    let text = texts.fmt("panel-library-reload-text", &[("name", &shown)]);
     let answer = ask_once(
         ctx,
         env,
@@ -1570,7 +1585,8 @@ fn confirm(
         return;
     };
     let texts = env.texts;
-    let title = texts.fmt("panel-library-delete-title", &[("name", &item.name)]);
+    let name = model::shown_name(texts, &item);
+    let title = texts.fmt("panel-library-delete-title", &[("name", &name)]);
     let answer = ask_once(
         ctx,
         env,
@@ -1594,12 +1610,12 @@ fn confirm(
         Some(other) => texts.fmt(
             "panel-library-deleted-revealed",
             &[
-                ("name", &item.name),
-                ("other", &other.name),
+                ("name", &name),
+                ("other", &model::shown_name(texts, other)),
                 ("layer", &layer_text(env, other.layer)),
             ],
         ),
-        None => texts.fmt("panel-library-deleted", &[("name", &item.name)]),
+        None => texts.fmt("panel-library-deleted", &[("name", &name)]),
     };
     out.push(Out::Library(LibraryOp::Delete {
         reference: item.reference.clone(),

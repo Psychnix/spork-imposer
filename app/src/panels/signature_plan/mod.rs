@@ -77,7 +77,7 @@ fn scheme_name(env: &Env<'_>, job: &Job, id: &AssetId) -> String {
     env.state
         .assets_of(AssetKind::FoldScheme)
         .and_then(|list| list.iter().find(|a| &a.reference.id == id))
-        .map(|a| a.name.clone())
+        .map(|a| crate::panels::library::model::shown_name(env.texts, a))
         .or_else(|| job.overrides.fold_schemes.get(id).map(|s| s.name.clone()))
         .unwrap_or_else(|| id.to_string())
 }
