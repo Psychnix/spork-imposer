@@ -19,5 +19,7 @@
 | `area/packaging` | Installers, releases, CI |
 | `area/docs` | Manual and developer documentation |
 | `package` | Builds the test package for this pull request (ADR-0026) |
+| `accessibility` | Keyboard, screen readers, contrast, scaling |
+| `documentation`, `help wanted`, `question`, `duplicate`, `invalid`, `wontfix` | GitHub's standard labels, used as GitHub describes them |
 
-Labels are created in the repository settings; this file is the list to keep them in line with.
+The labels exist in the repository (created 2027-01-02); a new label is added here and there together.
