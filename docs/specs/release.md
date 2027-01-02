@@ -55,7 +55,7 @@
 - **SBOM:** `cargo-cyclonedx` per shipped program, one JSON file per program in the release.
 - **Checksums:** `SHA256SUMS` over every asset, plus `SHA256SUMS.sig` when the signing key exists (section 5).
 - **Changelog:** `git-cliff` from the Conventional Commits since the last tag, configuration `cliff.toml`, written in English (ADR-0025).
-- **Update manifest:** `update.json` and `update.json.sig` (section 6.2) as release assets.
+- **Update manifest:** `update.json` and `update.json.sig` (section 6.2) as assets of the release itself, and, as the last step after publishing, copied with `gh release upload --clobber` to the fixed release `update-manifest` as `beta.json` (every release) and `stable.json` (only releases without a pre-release part from 1.0 on), each with its `.sig`. `update-manifest` is a normal release (neither pre-release nor draft) with no installers, marked "not latest", and the job creates it if it is missing.
 
 ### 4.1 Checks before publishing
 1. Each installer installs without interaction in the runner (NSIS `/S`, `msiexec /qn`, DMG mount and copy, `dpkg -i`, `rpm -i` in a container, AppImage run).
@@ -85,7 +85,7 @@
 - Errors of the automatic check (offline, timeout 10 s, bad signature) are only logged; a bad signature is logged as a warning.
 
 ### 6.2 Manifest
-- Address: `https://github.com/Psychnix/spork-imposer/releases/latest/download/update.json` (stable) and the same with `-beta` (beta channel; a setting `update_channel` with "stable" and "beta", default "stable" for 1.0, "beta" for 0.9 builds).
+- Address: `https://github.com/Psychnix/spork-imposer/releases/download/update-manifest/stable.json` (stable) and `…/update-manifest/beta.json` (beta), plus `.sig`. The fixed tag is needed because GitHub's `releases/latest` never selects a pre-release, and every release below 1.0 is one (section 4). A setting `update_channel` chooses "stable" or "beta"; the default is "beta" for builds below 1.0 and "stable" from 1.0 on. The beta manifest always names the newest release of either kind, so a beta user is also told about a newer stable release. Until the first stable release `stable.json` does not exist; the check treats the answer 404 as "no update", not as an error.
 - Content: `{ "version": "0.9.0", "channel": "beta", "published": "2027-…", "notes_url": "…", "download_url": "…" }`.
 - The signature file is a minisign signature of the exact manifest bytes; the app checks it against the compiled-in public key before it reads the JSON. A manifest without a valid signature is ignored. Only a version greater than the running one (SemVer order) counts.
 - Crates: `ureq` (already used, ADR-0029) and a minisign verifier (license checked with `cargo deny`).
